@@ -47,6 +47,9 @@ class TidalClient(
     val signedIn get() = sessions.read() != null
     val accountId get() = sessions.read()?.userId.orEmpty()
 
+    /** Called after a request of this client changed a list of the library, so that the app can tell its own changes from changes made elsewhere. */
+    @Volatile var onLibraryWritten: ((LibraryList) -> Unit)? = null
+
     fun beginPkce(): PkceLogin {
         fun random(size: Int): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(size).also { java.security.SecureRandom().nextBytes(it) })
         val verifier = random(32)
@@ -143,28 +146,56 @@ class TidalClient(
     }
 
     suspend fun allTracks(release: Release): List<Track> = allPages { tracksPage(release, it) }
-    suspend fun allFavorites(): List<Track> = allPages(page = ::favoritesPage)
-    suspend fun allFavoriteAlbums(): List<Release> = allPages(page = ::favoriteAlbumsPage)
-    suspend fun allPlaylists(): List<Release> = allPages(50, ::playlistsPage)
+    /**
+     * One item of each list of the library, to see whether the library changed elsewhere. Each answer is a few hundred bytes, and the lists are not loaded.
+     * The first playlist carries the time of its last change, so that a rename or an edit of that playlist in another app counts too. A change of another
+     * playlist shows when the number of playlists changes, or when the listener refreshes the library by hand.
+     * [lists] limits the probe to some lists.
+     */
+    suspend fun probeLibrary(lists: Set<LibraryList> = LibraryList.entries.toSet()): Map<LibraryList, ListProbe> {
+        val user = userId()
+        fun probe(value: JSONObject): ListProbe {
+            val first = JsonCodec.items(value).firstOrNull()?.let { it.optJSONObject("playlist") ?: it }
+            val id = first?.let { it.optString("uuid").ifBlank { it.optString("id") } }.orEmpty()
+            val changed = first?.optString("lastUpdated").orEmpty().let { if (it.isBlank()) "" else "@$it" }
+            return ListProbe(value.optInt("totalNumberOfItems", -1), id + changed)
+        }
+        return LibraryList.entries.filter { it in lists }.associateWith { list ->
+            when (list) {
+                LibraryList.Favorites -> probe(request("users/$user/favorites/tracks", mapOf("limit" to "1", "order" to "DATE", "orderDirection" to "DESC")))
+                LibraryList.Albums -> probe(request("users/$user/favorites/albums", mapOf("limit" to "1")))
+                LibraryList.Artists -> probe(request("users/$user/favorites/artists", mapOf("limit" to "1")))
+                LibraryList.Playlists -> probe(request("users/$user/playlistsAndFavoritePlaylists", mapOf("limit" to "1")))
+            }
+        }
+    }
+
+    suspend fun allFavorites(): List<Track> = allPages(key = Track::id, page = ::favoritesPage)
+    suspend fun allFavoriteAlbums(): List<Release> = allPages(key = Release::id, page = ::favoriteAlbumsPage)
+    suspend fun allPlaylists(): List<Release> = allPages(50, Release::id, ::playlistsPage)
 
     /**
      * Reads a list page after page. A page can hold fewer items than were asked for, because the service leaves out items that are not available.
      * The end of the list is therefore told by the count that the service gives. Without a count, a page that is not full is the last one.
+     * An item that is added to the list while it loads moves every later item down by one, so the last item of a page comes again on the next page.
+     * [key] names an item, and an item that came before is left out, because a list on the screen is keyed by it and a repeat would stop the app.
+     * A playlist may hold the same track twice, so the lists of tracks of a release are loaded without a key.
      */
-    private suspend fun <T> allPages(pageSize: Int = 100, page: suspend (Int) -> Page<T>): List<T> {
+    private suspend fun <T> allPages(pageSize: Int = 100, key: ((T) -> Any)? = null, page: suspend (Int) -> Page<T>): List<T> {
         val result = mutableListOf<T>()
+        val seen = HashSet<Any>()
         var offset = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             val next = page(offset)
-            result.addAll(next.items)
+            next.items.filterTo(result) { key == null || seen.add(key(it)) }
             val last = if (next.total >= 0) offset + pageSize >= next.total else next.items.size < pageSize
             if (last) return result
             offset += pageSize
         }
     }
 
-    suspend fun artistAlbums(id: String): List<Release> = allPages { offset ->
+    suspend fun artistAlbums(id: String): List<Release> = allPages(key = Release::id) { offset ->
         page(request("artists/$id/albums", mapOf("limit" to "100", "offset" to "$offset"))) { JsonCodec.release(it, ReleaseType.ALBUM) }
     }
 
@@ -305,7 +336,7 @@ class TidalClient(
     suspend fun artistTopTracks(id: String): List<Track> =
         JsonCodec.items(request("artists/$id/toptracks", mapOf("limit" to "100"))).map(JsonCodec::track)
 
-    suspend fun followedArtists(): List<Release> = allPages { offset ->
+    suspend fun followedArtists(): List<Release> = allPages(key = Release::id) { offset ->
         page(request("users/${userId()}/favorites/artists", mapOf("limit" to "100", "offset" to "$offset"))) { JsonCodec.release(it, ReleaseType.ARTIST) }
     }
 
@@ -384,6 +415,7 @@ class TidalClient(
             if (result.first == 401 && attempt == 0) continue
             if (result.first !in 200..299) throw ServiceException(result.first, errorMessage(result.first))
             result.third?.let { etags[path] = it }
+            if (method != "GET") sessions.read()?.userId?.let { LibraryFreshness.listChangedBy(path, it) }?.let { onLibraryWritten?.invoke(it) }
             return if (result.second.isBlank()) JSONObject() else try {
                 if (result.second.trimStart().startsWith("[")) JSONObject().put("items", org.json.JSONArray(result.second)) else JSONObject(result.second)
             } catch (_: Exception) { throw ServiceException(502, "TIDAL returned an unreadable response.", Problem.UNREADABLE_RESPONSE) }

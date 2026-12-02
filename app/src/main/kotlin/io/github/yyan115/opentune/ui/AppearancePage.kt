@@ -40,12 +40,11 @@ private val PreviewWidth = 300.dp
 private val PreviewHeight = 500.dp
 
 /**
- * Lets the listener browse the themes. Each page is a small copy of the real interface in that theme, drawn with the real components.
- * A theme applies to the whole app when the listener taps its button, and the sheet itself changes with it.
+ * Lets the listener browse the themes. Each card is a small copy of the real interface in that theme, drawn with the real components.
+ * A theme applies to the whole app when the listener taps its button, and the page itself changes with it. The back arrow of the top bar leaves the page.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppearanceSheet(settings: Settings, onChange: (Settings) -> Unit, onPreview: (String?) -> Unit = {}, onClose: () -> Unit) {
+fun AppearancePage(settings: Settings, onChange: (Settings) -> Unit, onPreview: (String?) -> Unit = {}) {
     val ids = listOf(SYSTEM_THEME) + appThemes.map { it.id }
     val systemDark = isSystemInDarkTheme()
     val pager = rememberPagerState(initialPage = ids.indexOf(settings.theme).coerceAtLeast(0)) { ids.size }
@@ -54,14 +53,10 @@ fun AppearanceSheet(settings: Settings, onChange: (Settings) -> Unit, onPreview:
     // The whole app shows the theme that the listener swipes to. It stays only after Use, and closing the picker brings back the saved theme.
     LaunchedEffect(shown, settings.theme) { onPreview(shown.takeIf { it != settings.theme }) }
     DisposableEffect(Unit) { onDispose { onPreview(null) } }
-    AppSheet(onDismissRequest = onClose) {
+    run {
         val theme = themeFor(shown, systemDark)
         val name = stringResource(if (shown == SYSTEM_THEME) R.string.theme_system else theme.nameRes)
-        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.appearance_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = onClose) { Text(stringResource(R.string.action_done)) }
-            }
+        Column(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val scale = ((maxHeight - 8.dp) / PreviewHeight).coerceIn(.3f, 1f)
                 val width = PreviewWidth * scale
@@ -98,16 +93,15 @@ private fun ThemePreview(id: String, systemDark: Boolean, selected: Boolean) {
         val scheme = MaterialTheme.colorScheme
         Surface(Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = name }, color = scheme.background, contentColor = scheme.onBackground,
             shape = RoundedCornerShape(22.dp), border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant)) {
-            Box {
+            // The sample is a picture inside a card and not a screen, so the bars of the system take no room in it. Without this, its navigation
+            // bar keeps room for the buttons of the system and its labels are cut off on a phone with three buttons.
+            Box(Modifier.consumeWindowInsets(WindowInsets.systemBars)) {
                 Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
                     Text(stringResource(R.string.nav_home), Modifier.padding(horizontal = 20.dp), style = AppFonts.title(40, 46))
                     SectionTitle(stringResource(R.string.home_recently_played), stringResource(R.string.action_view_all), arrow = true)
                     TrackRow(SampleTracks[0], true, {}, {}, swipeToQueue = false)
                     TrackRow(SampleTracks[1], false, {}, {}, swipeToQueue = false)
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TuneButton(onClick = {}, modifier = Modifier.weight(1f)) { Icon(OpenTuneIcons.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_play)) }
-                        TuneOutlinedButton(onClick = {}, modifier = Modifier.weight(1f)) { Icon(OpenTuneIcons.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_shuffle)) }
-                    }
+                    TrackListActions(onPlay = {}, onShuffle = {}, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     Spacer(Modifier.weight(1f))
                     MiniPlayer(PlaybackState(queue = SampleTracks, index = 0, playing = true, duration = 186_000, nextIndex = 1), remember { mutableStateOf(64_000L) }, {}, {}, {})
                     OpenTuneNavigation(listOf(Destination.Home, Destination.Search, Destination.Library, Destination.Device), Destination.Home) {}

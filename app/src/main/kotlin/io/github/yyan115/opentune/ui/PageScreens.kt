@@ -70,6 +70,7 @@ fun PageScreen(route: PageRoute, state: AppState, vm: MainViewModel, pages: Page
 /** Adds the rows of a page. [viewAll] lists every item of the single module instead of a preview. */
 @UnstableApi
 fun LazyListScope.pageContent(page: PageData, entry: PageUi, routeKey: String, ctx: PageContext, viewAll: Boolean) {
+    val names = SectionNames(routeKey, page.modules.map { it.title })
     page.modules.forEachIndexed { index, module ->
         val key = "$routeKey:${module.id}:$index"
         when (module) {
@@ -79,15 +80,15 @@ fun LazyListScope.pageContent(page: PageData, entry: PageUi, routeKey: String, c
             is TextModule -> item(key = key) {
                 Text(module.text, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            is LinksModule -> item(key = key) { LinksRow(module, ctx) }
-            is CarouselModule -> carousel(module, entry, routeKey, ctx, key, viewAll)
-            is TrackListModule -> trackList(module, entry, routeKey, ctx, key, viewAll || page.showsEverySong())
+            is LinksModule -> item(key = key) { LinksRow(module, ctx, names) }
+            is CarouselModule -> carousel(module, entry, routeKey, ctx, key, viewAll, names)
+            is TrackListModule -> trackList(module, entry, routeKey, ctx, key, viewAll || page.showsEverySong(), names)
         }
     }
 }
 
 @UnstableApi
-private fun LazyListScope.carousel(module: CarouselModule, entry: PageUi, routeKey: String, ctx: PageContext, key: String, viewAll: Boolean) {
+private fun LazyListScope.carousel(module: CarouselModule, entry: PageUi, routeKey: String, ctx: PageContext, key: String, viewAll: Boolean, names: SectionNames) {
     val items = module.items + entry.moreReleases[module.id].orEmpty()
     if (viewAll) {
         val columns = if (module.layout == CarouselLayout.VIDEOS) 1 else 2
@@ -100,7 +101,8 @@ private fun LazyListScope.carousel(module: CarouselModule, entry: PageUi, routeK
         if (module.dataPath != null && items.size < module.total) item(key = "$key:more") { LoadMore(routeKey, module, entry, ctx) }
     } else item(key = key) {
         Column {
-            SectionTitle(module.title, module.showMore?.let { stringResource(R.string.action_view_all) }, arrow = true) { module.showMore?.let { ctx.vm.openPage(PageRoute.path(it, module.title)) } }
+            val title = names.of(module.title)
+            SectionTitle(title, module.showMore?.let { stringResource(R.string.action_view_all) }, arrow = true) { module.showMore?.let { ctx.vm.openPage(PageRoute.path(it, title)) } }
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(items, key = { position, release -> "${release.type}:${release.id}:$position" }) { _, release ->
                     PageCard(release) { ctx.vm.open(release) }
@@ -111,11 +113,12 @@ private fun LazyListScope.carousel(module: CarouselModule, entry: PageUi, routeK
 }
 
 @UnstableApi
-private fun LazyListScope.trackList(module: TrackListModule, entry: PageUi, routeKey: String, ctx: PageContext, key: String, viewAll: Boolean) {
+private fun LazyListScope.trackList(module: TrackListModule, entry: PageUi, routeKey: String, ctx: PageContext, key: String, viewAll: Boolean, names: SectionNames) {
     val tracks = module.tracks + entry.moreTracks[module.id].orEmpty()
     if (module.title.isNotBlank()) item(key = "$key:title") {
-        SectionTitle(module.title, if (!viewAll && (module.showMore != null)) stringResource(R.string.action_view_all) else null, arrow = true) {
-            module.showMore?.let { ctx.vm.openPage(PageRoute.path(it, module.title)) }
+        val title = names.of(module.title)
+        SectionTitle(title, if (!viewAll && (module.showMore != null)) stringResource(R.string.action_view_all) else null, arrow = true) {
+            module.showMore?.let { ctx.vm.openPage(PageRoute.path(it, title)) }
         }
     }
     val shown = if (viewAll || module.numbered) tracks else tracks.take(PREVIEW_TRACKS)
@@ -137,9 +140,9 @@ private fun LoadMore(routeKey: String, module: PageModule, entry: PageUi, ctx: P
 
 @UnstableApi
 @Composable
-private fun LinksRow(module: LinksModule, ctx: PageContext) {
+private fun LinksRow(module: LinksModule, ctx: PageContext, names: SectionNames) {
     Column {
-        if (module.title.isNotBlank()) SectionTitle(module.title)
+        if (module.title.isNotBlank()) SectionTitle(names.of(module.title))
         if (module.cloud) FlowRow(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             module.links.forEach { link -> LinkPill(link.title) { ctx.vm.openPage(PageRoute.path(link.path, link.title)) } }
         } else module.links.forEach { link ->
@@ -164,7 +167,7 @@ fun LinkPill(label: String, onClick: () -> Unit) {
 fun PageCard(release: Release, modifier: Modifier = Modifier, fill: Boolean = false, onClick: () -> Unit) {
     val video = release.type == ReleaseType.VIDEO
     val width = if (fill) Modifier else Modifier.width(if (video) 220.dp else 152.dp)
-    Column(modifier.then(width).clickable(onClick = onClick).padding(4.dp)) {
+    Column(modifier.then(width).opens(accessTo(release, onClick)).padding(4.dp)) {
         Box {
             if (release.type == ReleaseType.ARTIST) Artwork(release.artwork, null, Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape))
             else Artwork(release.artwork, null, Modifier.fillMaxWidth().aspectRatio(if (video) 16f / 9f else 1f))
@@ -180,14 +183,19 @@ fun PageCard(release: Release, modifier: Modifier = Modifier, fill: Boolean = fa
             ReleaseType.VIDEO -> listOf(release.artist, release.subtitle).filter(String::isNotBlank).joinToString(" · ")
             else -> release.artist.ifBlank { release.subtitle }
         }
-        if (detail.isNotBlank()) Text(detail, Modifier.padding(top = 3.dp), fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (release.type == ReleaseType.MIX) 2 else 1, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotBlank() || release.ai) Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (release.ai) AiBadge(Modifier.padding(end = 6.dp))
+            Text(detail, fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (release.type == ReleaseType.MIX) 2 else 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
-fun QualityBadges(tags: List<String>, modifier: Modifier = Modifier) {
+fun QualityBadges(tags: List<String>, modifier: Modifier = Modifier, ai: Boolean = false) {
     val labels = buildList {
+        // An album that TIDAL marks as AI-generated says so first, in the look of the badges beside it.
+        if (ai) add(stringResource(R.string.label_ai))
         // Dolby Atmos mixes are not badged: TIDAL sends this client their stereo mix.
         if ("HIRES_LOSSLESS" in tags) add(stringResource(R.string.badge_hires)) else if (stringResource(R.string.badge_lossless) in tags) add(stringResource(R.string.badge_lossless))
     }
@@ -227,11 +235,8 @@ private fun ArtistHeaderRow(header: ArtistHeader, ctx: PageContext, routeKey: St
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
         Artwork(header.artist.artwork, header.artist.title, Modifier.fillMaxWidth().aspectRatio(1.35f))
         Text(header.artist.title, Modifier.padding(top = 18.dp), style = AppFonts.title(42, 48))
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TuneButton(onClick = { ctx.vm.playArtistTopTracks(header.artist.id) }, modifier = Modifier.weight(1f)) {
-                Icon(OpenTuneIcons.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_play))
-            }
-            TuneTonalButton(onClick = { ctx.vm.playArtistTopTracks(header.artist.id, shuffle = true) }) { Icon(OpenTuneIcons.Shuffle, stringResource(R.string.artist_shuffle)) }
+        TrackListActions(onPlay = { ctx.vm.playArtistTopTracks(header.artist.id) }, onShuffle = { ctx.vm.playArtistTopTracks(header.artist.id, shuffle = true) },
+            modifier = Modifier.padding(top = 16.dp), shuffleLabel = stringResource(R.string.artist_shuffle)) {
             TuneOutlinedButton(onClick = { ctx.vm.playArtistRadio(header.artist.id) }) { Icon(OpenTuneIcons.Radio, stringResource(R.string.artist_radio)) }
         }
         if (ctx.state.signedIn) TuneOutlinedButton(onClick = { ctx.vm.toggleFollow(header.artist) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -255,10 +260,8 @@ private fun AlbumHeaderRow(header: AlbumHeader, ctx: PageContext, routeKey: Stri
             header.trackCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.track_count, it, it) },
             header.durationMs.takeIf { it > 0 }?.let { stringResource(R.string.album_minutes, (it / 60_000).coerceAtLeast(1).toInt()) }).joinToString(" · ")
         if (facts.isNotBlank()) Text(facts, Modifier.padding(top = 4.dp).fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        QualityBadges(header.tags, Modifier.fillMaxWidth().padding(top = 10.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TuneButton(onClick = { playFromPage(ctx, routeKey, page, false) }, modifier = Modifier.weight(1f)) { Icon(OpenTuneIcons.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_play)) }
-            TuneTonalButton(onClick = { playFromPage(ctx, routeKey, page, true) }) { Icon(OpenTuneIcons.Shuffle, stringResource(R.string.album_shuffle)) }
+        QualityBadges(header.tags, Modifier.fillMaxWidth().padding(top = 10.dp), ai = header.album.ai)
+        TrackListActions(onPlay = { playFromPage(ctx, routeKey, page, false) }, onShuffle = { playFromPage(ctx, routeKey, page, true) }, modifier = Modifier.padding(top = 18.dp)) {
             DownloadAllButton(tracks = { firstTracks(page)?.let { module -> ctx.pages.allTracks(routeKey, module) }.orEmpty() }, onDownload = { ctx.vm.download(it) })
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -279,11 +282,28 @@ private fun MixHeaderRow(header: MixHeader, ctx: PageContext, routeKey: String, 
         Artwork(header.mix.artwork, header.mix.title, Modifier.size(248.dp))
         Text(header.mix.title, Modifier.padding(top = 20.dp).fillMaxWidth(), style = MaterialTheme.typography.headlineLarge)
         if (header.subtitle.isNotBlank()) Text(header.subtitle, Modifier.padding(top = 6.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TuneButton(onClick = { playFromPage(ctx, routeKey, page, false) }, modifier = Modifier.weight(1f)) { Icon(OpenTuneIcons.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_play)) }
-            TuneTonalButton(onClick = { playFromPage(ctx, routeKey, page, true) }) { Icon(OpenTuneIcons.Shuffle, stringResource(R.string.album_shuffle)) }
-        }
+        TrackListActions(onPlay = { playFromPage(ctx, routeKey, page, false) }, onShuffle = { playFromPage(ctx, routeKey, page, true) }, modifier = Modifier.padding(top = 18.dp))
     }
 }
 
 private const val PREVIEW_TRACKS = 5
+
+/**
+ * The resource of the name that the app uses for a section of an artist page, or null when TIDAL's own name stays. TIDAL names the sections of its pages,
+ * and two of its names on an artist page are replaced by the names that the app and other music apps use. Other pages keep TIDAL's names, because a
+ * featured list of an editorial page is not a list of albums by one artist. [pageTitles] are the names of all sections of the page, so that a page that
+ * has a section named Albums already does not get a second one.
+ */
+fun sectionTitleRes(title: String, routeKey: String, pageTitles: List<String>): Int? {
+    if (!routeKey.startsWith("pages/artist")) return null
+    return when (title.trim().lowercase()) {
+        "featured albums" -> R.string.section_albums.takeIf { pageTitles.none { it.trim().equals("albums", ignoreCase = true) } }
+        "related artists" -> R.string.section_similar_artists
+        else -> null
+    }
+}
+
+/** The names of the sections of one page, as the page shows them. */
+class SectionNames(private val routeKey: String, private val pageTitles: List<String>) {
+    @Composable fun of(title: String): String = sectionTitleRes(title, routeKey, pageTitles)?.let { stringResource(it) } ?: title
+}

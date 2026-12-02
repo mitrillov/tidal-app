@@ -75,7 +75,8 @@ object PageCodec {
             "ARTIST_LIST" -> carousel(CarouselLayout.ARTISTS, ReleaseType.ARTIST)
             "VIDEO_LIST" -> carousel(CarouselLayout.VIDEOS, ReleaseType.VIDEO)
             "MIXED_TYPES_LIST" -> carousel(CarouselLayout.MIXED, ReleaseType.ALBUM)
-            "TRACK_LIST", "ALBUM_ITEMS", "ITEM_LIST_WITH_ROLES" -> {
+            // A list of credits ("ITEM_LIST_WITH_ROLES") is not read. On the page of an artist it repeats the songs of the artist.
+            "TRACK_LIST", "ALBUM_ITEMS" -> {
                 val tracks = tracks(paged)
                 if (tracks.isEmpty()) null else TrackListModule(id, title, tracks, numbered = type == "ALBUM_ITEMS",
                     showMore = showMore, dataPath = dataPath, total = if (total >= 0) total else tracks.size)

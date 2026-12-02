@@ -22,6 +22,8 @@ data class Settings(
     /** Whether the Custom entry is the chosen preset. Moving a band chooses it. */
     val equalizerUsesCustom: Boolean = false,
     val bitPerfect: Boolean = false,
+    /** Whether music that TIDAL marks as AI-generated may play. While it is off, such a track is greyed out and no queue takes it. */
+    val allowAiContent: Boolean = true,
     /** Downloads a track when it is saved with the heart button. At most one of [downloadSaved] and [downloadPlayed] is on. */
     val downloadSaved: Boolean = false,
     /** Downloads each track that counts as played. At most one of [downloadSaved] and [downloadPlayed] is on. */
@@ -66,6 +68,7 @@ class AppSettings(context: Context) {
         equalizerCustom = preferences.getString("equalizerCustom", "").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() },
         equalizerUsesCustom = preferences.getBoolean("equalizerUsesCustom", false),
         bitPerfect = preferences.getBoolean("bitPerfect", false),
+        allowAiContent = preferences.getBoolean("allowAiContent", true),
         // The option that kept saved tracks offline became the download of saved tracks.
         downloadSaved = preferences.getBoolean("downloadSaved", preferences.getBoolean("keepFavoritesOffline", false)),
         downloadPlayed = preferences.getBoolean("downloadPlayed", false),
@@ -82,7 +85,7 @@ class AppSettings(context: Context) {
             .putString("theme", next.theme).remove("colorTheme")
             .putString("normalization", next.normalization).putBoolean("equalizer", next.equalizer)
             .putString("equalizerLevels", next.equalizerLevels.joinToString(",")).putString("equalizerCustom", next.equalizerCustom.joinToString(","))
-            .putBoolean("equalizerUsesCustom", next.equalizerUsesCustom).putBoolean("bitPerfect", next.bitPerfect)
+            .putBoolean("equalizerUsesCustom", next.equalizerUsesCustom).putBoolean("bitPerfect", next.bitPerfect).putBoolean("allowAiContent", next.allowAiContent)
             .putBoolean("downloadSaved", next.downloadSaved).putBoolean("downloadPlayed", next.downloadPlayed).remove("keepFavoritesOffline").putBoolean("scrobble", next.scrobble)
             .putString("scrobbleServer", next.scrobbleServer).putBoolean("welcomeDone", next.welcomeDone).putBoolean("autoplay", next.autoplay)
             .putInt("avoidRepeatMinutes", next.avoidRepeatMinutes).remove("avoidRepeatHours").putBoolean("visualizer", next.visualizer).putBoolean("checkUpdates", next.checkUpdates).putBoolean("setupPending", next.setupPending)

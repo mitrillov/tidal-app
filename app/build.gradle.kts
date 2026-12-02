@@ -60,6 +60,11 @@ android {
             applicationIdSuffix = ".debug"
             // Adds the en-XA and ar-XB test languages, which mark every string that comes from a resource.
             isPseudoLocalesEnabled = true
+            // Coverage of the tests slows them down, so it is a switch: ./gradlew -Pcoverage :app:createDebugCoverageReport writes the report to app/build/reports/coverage.
+            if (providers.gradleProperty("coverage").isPresent) {
+                enableAndroidTestCoverage = true
+                enableUnitTestCoverage = true
+            }
         }
     }
     compileOptions {
@@ -71,6 +76,8 @@ android {
     sourceSets {
         getByName("test").java.srcDir("src/sharedTest/kotlin")
         getByName("androidTest").java.srcDir("src/sharedTest/kotlin")
+        // The fake TIDAL of the tests builds its answers from real answers of the service, which the tests of the core module read as well.
+        getByName("androidTest").assets.srcDir("../core/src/test/resources/fixtures")
     }
     // The list of languages in the system settings follows the values-xx folders.
     androidResources { generateLocaleConfig = true }
@@ -109,6 +116,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.work.testing)
+    androidTestImplementation(libs.mockwebserver)
     debugImplementation(libs.compose.test.manifest)
     debugImplementation(libs.compose.tooling)
 }

@@ -33,7 +33,7 @@ import java.util.Date
 
 /** The pages that open from the Settings list. Each one has its own title in the top bar. */
 enum class SettingsPage(@StringRes val title: Int) {
-    Repeats(R.string.settings_repeats), Statistics(R.string.stats_title), Licenses(R.string.settings_licenses),
+    Repeats(R.string.settings_repeats), Statistics(R.string.stats_title), Appearance(R.string.settings_theme), Licenses(R.string.settings_licenses),
     Apache(R.string.licenses_apache),
     Inter(R.string.licenses_inter), Serif(R.string.licenses_serif), Space(R.string.licenses_space), Mono(R.string.licenses_mono);
 
@@ -181,7 +181,10 @@ fun StatisticsPage(vm: MainViewModel) {
                 SegmentedButton(days == value, { days = value }, SegmentedButtonDefaults.itemShape(index, ranges.size), icon = {},
                     colors = SegmentedButtonDefaults.colors(activeContainerColor = MaterialTheme.colorScheme.primary, activeContentColor = MaterialTheme.colorScheme.onPrimary,
                         activeBorderColor = MaterialTheme.colorScheme.primary),
-                    contentPadding = PaddingValues(horizontal = 4.dp)) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    // A label wraps to a second line before it is cut, because "30 …" does not say which period it is on a small screen with large text.
+                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

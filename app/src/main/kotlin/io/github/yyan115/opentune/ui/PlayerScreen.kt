@@ -151,6 +151,7 @@ fun QueueSheet(state: AppState, vm: MainViewModel, onClose: () -> Unit) {
                                     fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (index < current) .6f else 1f))
                                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (track.ai) AiBadge(Modifier.padding(end = 6.dp))
                                     if (track.isFile) LocalBadge(Modifier.padding(end = 6.dp))
                                     Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

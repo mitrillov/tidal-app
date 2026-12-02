@@ -1,5 +1,6 @@
 package io.github.yyan115.opentune
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.media3.common.util.UnstableApi
@@ -53,6 +54,14 @@ object ScreenCatalog {
             content = { vm, s -> SearchScreen(s, vm, {}, {}) }))
         addAll(state("signed out" to AppState(), "signed in" to signed, "signed in and empty" to AppState(signedIn = true), screen = "LibraryScreen",
             content = { vm, s -> LibraryScreen(s, vm, {}, {}, {}, 0, {}) }))
+        // Every second song and album carries the mark of TIDAL for AI-generated music: with the tag alone, and greyed out while AI content is not allowed.
+        val marked = signed.copy(favorites = songs.mapIndexed { index, song -> song.copy(ai = index % 2 == 0, explicit = index % 4 == 0) })
+        val markedResults = AppState(signedIn = true, searchQuery = "number", search = SearchResult(tracks = marked.favorites.take(8), albums = Fixtures.albums.mapIndexed { index, album -> album.copy(ai = index % 2 == 0) }))
+        for (allowed in listOf(true, false)) {
+            val name = if (allowed) "songs with the AI tag" else "songs that may not play"
+            add(ScreenCase("LibraryScreen", name) { vm -> androidx.compose.runtime.CompositionLocalProvider(LocalAiGate provides AiGate(allowed)) { LibraryScreen(marked, vm, {}, {}, {}, 0, {}) } })
+            add(ScreenCase("SearchScreen", name) { vm -> androidx.compose.runtime.CompositionLocalProvider(LocalAiGate provides AiGate(allowed)) { SearchScreen(markedResults, vm, {}, {}) } })
+        }
         addAll(state("empty" to AppState(), "files and playlists" to AppState(local = Fixtures.tracks(12, files = true), localPlaylists = listOf(LocalPlaylist("local:p1", "A playlist of files", Fixtures.tracks(3, files = true).map { it.id }))),
             "downloads" to AppState(local = Fixtures.tracks(8, onDevice = 8)), screen = "OnDeviceScreen",
             content = { vm, s -> OnDeviceScreen(s, vm, {}, {}, {}, {}, {}, {}) }))
@@ -79,7 +88,7 @@ object ScreenCatalog {
         })
         add(ScreenCase("SleepTimerSheet", "idle") { vm -> SleepTimerSheet(AppState(), vm) {} })
         add(ScreenCase("EqualizerSheet", "default") { EqualizerSheet(Settings(welcomeDone = true), {}, {}) })
-        add(ScreenCase("AppearanceSheet", "default") { AppearanceSheet(Settings(welcomeDone = true), {}, {}, {}) })
+        add(ScreenCase("AppearancePage", "default") { AppearancePage(Settings(welcomeDone = true), {}, {}) })
         add(ScreenCase("AddToPlaylistSheet", "with playlists") { vm -> AddToPlaylistSheet(Fixtures.track(1), AppState(localPlaylists = listOf(LocalPlaylist("local:p1", "A playlist of files", emptyList()))), vm, {}, {}) })
         add(ScreenCase("AddSongsSheet", "with songs") { vm -> AddSongsSheet(Release("local:p1", "A playlist of files", "", null), AppState(local = Fixtures.tracks(6, files = true)), vm, {}) })
         add(ScreenCase("NormalizationDialog", "track") { NormalizationDialog("track", {}, {}) })
@@ -101,7 +110,8 @@ object ScreenCatalog {
         add(ScreenCase("SetupScreen", "chosen folder") { SetupScreen("content://com.android.externalstorage.documents/tree/primary%3AMusic%2FLossless", {}, {}) })
         add(ScreenCase("WelcomeScreen", "default") { WelcomeScreen({}, {}) })
         add(ScreenCase("AvoidRepeatsPage", "default") { vm -> AvoidRepeatsPage(AppState(settings = Settings(welcomeDone = true)), vm) })
-        add(ScreenCase("StatisticsPage", "default") { vm -> StatisticsPage(vm) })
+        // The page sits under the top bar of the app. The case gives it the space of the status bar, so that the clock of the emulator does not draw over its first row.
+        add(ScreenCase("StatisticsPage", "default") { vm -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.statusBarsPadding()) { StatisticsPage(vm) } })
         add(ScreenCase("LicencesPage", "default") { LicencesPage {} })
         add(ScreenCase("LicenceDocumentPage", "Apache") { LicenceDocumentPage(SettingsPage.Apache) })
         for ((name, s) in listOf("playing" to queueOf(5, false), "last song" to queueOf(1, false)))

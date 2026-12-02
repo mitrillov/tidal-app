@@ -144,6 +144,10 @@ class PlaybackService : MediaLibraryService() {
         player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(0))
         player.addListener(object : Player.Listener {
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { if (shuffleModeEnabled) shuffleUpcoming() else restoreOrder() }
+            // A queue can come from the app, from a car, from a headset or from the last session. Whatever its origin, it holds no track that the listener does not allow.
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) keepAiOutOfTheQueue()
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 backoff.reset()
                 finishListening()
@@ -184,7 +188,7 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         app.sources.onGains = { id -> Handler(Looper.getMainLooper()).post { if (player.currentMediaItem?.mediaId == id) applyNormalization() } }
-        scope.launch { app.settings.state.collect { AudioSpectrum.enabled = it.visualizer; applyNormalization(); applyEqualizer(); applyBitPerfect() } }
+        scope.launch { app.settings.state.collect { AudioSpectrum.enabled = it.visualizer; applyNormalization(); applyEqualizer(); applyBitPerfect(); keepAiOutOfTheQueue() } }
         scope.launch { runCatching { app.scrobbler.flush() } }
         // The position moves without an event, so it is written about every ten seconds while the player plays.
         scope.launch { while (true) { delay(10_000); if (player.isPlaying) saveQueue(wait = false) } }
@@ -314,6 +318,18 @@ class PlaybackService : MediaLibraryService() {
             runCatching { WidgetState.saveArtwork(this@PlaybackService, bytes) }
             withContext(Dispatchers.Main) { NowPlayingWidget.refresh(this@PlaybackService) }
         }
+    }
+
+    private var removingAiItems = false
+
+    /**
+     * While the listener does not allow AI content, takes the tracks that TIDAL marks as AI-generated out of the queue. The player tells its listeners
+     * of every removal at once, and this is one of them, so a call that arrives while the removal runs does nothing: the removal that runs takes them all.
+     */
+    private fun keepAiOutOfTheQueue() {
+        if (removingAiItems || app.settings.state.value.allowAiContent) return
+        removingAiItems = true
+        try { player.removeAiItems() } finally { removingAiItems = false }
     }
 
     private fun trackOf(item: MediaItem): Track? = item.mediaMetadata.extras?.getString("track")

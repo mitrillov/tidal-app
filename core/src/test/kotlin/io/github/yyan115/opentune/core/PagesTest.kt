@@ -67,6 +67,19 @@ class PagesTest {
         assertEquals(14, tracks.total)
     }
 
+    // The shape of a credits module of an artist page as TIDAL answers it: a track with the roles that the artist had on it.
+    private val creditsPage = """{"rows":[{"modules":[{"id":"c1","type":"ITEM_LIST_WITH_ROLES","title":"Credits","showMore":{"apiPath":"pages/contributor?artistId=10249"},
+        "pagedList":{"dataApiPath":"pages/data/c1?artistId=10249","limit":4,"offset":0,"totalNumberOfItems":1049,"items":[
+        {"type":"track","item":{"id":112706881,"title":"Come Away With Me","duration":198,"artists":[{"id":10249,"name":"Norah Jones","type":"MAIN"}],"album":{"id":1,"title":"Come Away With Me"}},
+         "roles":[{"name":"Composer","category":"Songwriter","categoryId":2}]}]}},
+        {"id":"t1","type":"TRACK_LIST","title":"Top Tracks","pagedList":{"items":[
+        {"id":112706881,"title":"Come Away With Me","duration":198,"artists":[{"id":10249,"name":"Norah Jones","type":"MAIN"}],"album":{"id":1,"title":"Come Away With Me"}}]}}]}]}"""
+
+    @Test fun aListOfCreditsIsNotPartOfAPage() {
+        val modules = PageCodec.parse(JSONObject(creditsPage)).modules
+        assertEquals("The list of credits is left out and the other lists stay", listOf("Top Tracks"), modules.map { it.title })
+    }
+
     @Test fun mixPageKeepsTrackDetailsNeededForPlayback() {
         val page = fixture("mix.json")
         val header = page.modules.filterIsInstance<MixHeader>().single()

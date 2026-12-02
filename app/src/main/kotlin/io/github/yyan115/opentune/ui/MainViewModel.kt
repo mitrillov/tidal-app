@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -84,7 +86,6 @@ data class AppState(
     val sleepEndsAt: Long = 0, val sleepAtTrackEnd: Boolean = false,
     /** Playlist folder listings by folder id. The top level is stored as "root". */
     val folders: Map<String, List<Release>> = emptyMap(),
-    val hasMoreFavorites: Boolean = false,
     /** A release that is newer than the installed version, shown in a dialog until it is dismissed. */
     val update: io.github.yyan115.opentune.core.ReleaseNotice? = null,
 )
@@ -117,7 +118,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val searchPreferences = application.getSharedPreferences("search", Application.MODE_PRIVATE)
     private val missingLyrics = mutableSetOf<String>()
     private var cloudFavorites = emptyList<Track>()
-    private var favoritesOffset = 0
     private val favoriteSyncLock = Mutex()
     private var collectionReady = false
     private var updateChecked = false
@@ -133,6 +133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        app.tidal.onLibraryWritten = ::rememberOwnChange
         controllerFuture.addListener({
             try {
                 val player = controllerFuture.get()
@@ -306,11 +307,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         cancelLogin(); syncJob?.cancel(); detailJob?.cancel(); app.tidal.signOut(); cloudFavorites = emptyList()
         // The offline switch belongs to the account, so it cannot stay on once the account is gone.
         app.settings.update { it.copy(offline = false) }
-        ui.update { it.copy(signedIn = false, syncing = false, hasMoreFavorites = false, albums = emptyList(), playlists = emptyList(), artists = emptyList(),
+        ui.update { it.copy(signedIn = false, syncing = false, albums = emptyList(), playlists = emptyList(), artists = emptyList(),
             search = SearchResult(), searchError = null, detail = null, routes = emptyList()) }
         viewModelScope.launch {
             withContext(Dispatchers.IO) { saved.forEach { app.library.setFavorite(it, true) }; app.library.clearCache(account) }
             refreshLocal()
+        }
+    }
+
+    // What the service showed of each list when the library was loaded last. A probe that differs from it means that the library changed elsewhere.
+    private var libraryProbes: Map<LibraryList, ListProbe>? = null
+    private var foregroundJob: Job? = null
+    // When the last load of the library failed. The app looks for changes again only after a wait, so that a service that answers with an error is not asked every minute.
+    private var syncFailedAt: Long? = null
+
+    /** A change that the app made itself is not a change elsewhere. The probe of that list is taken again, so that the change does not start a load of the whole library. */
+    private fun rememberOwnChange(list: LibraryList) {
+        if (libraryProbes == null) return
+        viewModelScope.launch {
+            val now = try { app.tidal.probeLibrary(setOf(list)) } catch (error: Exception) { if (error is CancellationException) throw error; return@launch }
+            libraryProbes = libraryProbes?.plus(now)
+        }
+    }
+
+    /** Asks the service for one item of each list, and loads the library again only when a list changed elsewhere, such as on the TIDAL website. */
+    fun checkLibrary() {
+        if (!collectionReady || !app.tidal.signedIn || ui.value.settings.offline || ui.value.syncing) return
+        if (!LibraryFreshness.mayLook(syncFailedAt, SystemClock.elapsedRealtime())) return
+        viewModelScope.launch {
+            val now = try { app.tidal.probeLibrary() } catch (error: Exception) { if (error is CancellationException) throw error; return@launch }
+            if (LibraryFreshness.changed(libraryProbes, now).isNotEmpty()) sync()
+        }
+    }
+
+    /** While the app is on the screen it looks for changes of the library once a minute, and it looks at once when the app comes back. */
+    fun foreground(active: Boolean) {
+        foregroundJob?.cancel()
+        if (!active) return
+        foregroundJob = viewModelScope.launch {
+            while (isActive) { checkLibrary(); delay(LibraryFreshness.PROBE_INTERVAL_MS) }
         }
     }
 
@@ -319,10 +354,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         syncJob = viewModelScope.launch {
             ui.update { it.copy(syncing = true, error = null) }
             try {
+                var before: Map<LibraryList, ListProbe>? = null
                 val account = app.tidal.accountId
                 favoriteSyncLock.withLock {
                     drainFavorites(account)
-                    cloudFavorites = app.tidal.allFavorites(); favoritesOffset = cloudFavorites.size
+                    // The probe is taken after the changes of the listener were sent and before the library is loaded, so that a change during the load shows at the next look.
+                    before = try { app.tidal.probeLibrary() } catch (error: Exception) { if (error is CancellationException) throw error; null }
+                    cloudFavorites = app.tidal.allFavorites()
                     withContext(Dispatchers.IO) {
                         app.library.cache(account, "favorites", JsonCodec.encodeTracks(cloudFavorites))
                         // A track that was removed from the saved tracks in another app stops being shown as saved.
@@ -330,7 +368,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (removed.isNotEmpty()) app.library.clearFavorites(removed.map(Track::id))
                     }
                 }
-                ui.update { it.copy(hasMoreFavorites = false) }
                 refreshLocal()
                 val albums = app.tidal.allFavoriteAlbums()
                 withContext(Dispatchers.IO) { app.library.cache(account, "albums", JsonCodec.encodeReleases(albums)) }
@@ -342,19 +379,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val artists = app.tidal.followedArtists()
                 withContext(Dispatchers.IO) { app.library.cache(account, "artists", JsonCodec.encodeReleases(artists)) }
                 ui.update { it.copy(artists = artists) }
+                before?.let { libraryProbes = it }
+                syncFailedAt = null
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                syncFailedAt = SystemClock.elapsedRealtime()
                 ui.update { it.copy(error = userMessage(error)) }
             } finally { ui.update { it.copy(syncing = false) } }
         }
-    }
-
-    fun moreFavorites() = viewModelScope.launch {
-        try {
-            val next = app.tidal.favorites(favoritesOffset)
-            cloudFavorites = (cloudFavorites + next).distinctBy(Track::id); favoritesOffset += next.size
-            ui.update { it.copy(hasMoreFavorites = next.size == 100) }; refreshLocal()
-        } catch (error: Exception) { if (error is CancellationException) throw error; notify(userMessage(error)) }
     }
 
     /** Opens an album, artist, mix or playlist, or starts a music video. */
@@ -409,15 +441,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Plays [tracks] from [index]. While shuffle is on, the tracks after the first one play in random order.
      * [shuffle] turns shuffle on or off first. Without it, shuffle stays as it is.
      */
-    fun play(tracks: List<Track>, index: Int = 0, source: String = "", shuffle: Boolean? = null) {
-        if (tracks.isEmpty()) return
+    fun play(list: List<Track>, index: Int = 0, source: String = "", shuffle: Boolean? = null) {
+        if (list.isEmpty()) return
+        // While AI content is not allowed, a marked track is left out of the queue, and one that was chosen gives its place to the next track that may play.
+        val start = AiContent.startIndex(list, index, aiAllowed) ?: run { aiContentIsOff(); return }
+        val tracks = AiContent.playable(list, aiAllowed)
         preferences.edit().putString("source", source).apply()
         ui.update { it.copy(playback = it.playback.copy(source = source)) }
         val player = controller ?: run { notify(app.getString(R.string.notify_service_starting)); return }
         ui.update { it.copy(playback = it.playback.copy(error = null, noConnection = false)) }
         if (shuffle != null && player.shuffleModeEnabled != shuffle) player.shuffleModeEnabled = shuffle
         val shuffled = shuffle ?: player.shuffleModeEnabled
-        val start = index.coerceIn(tracks.indices)
         // With shuffle on, the chosen track plays first and every other track is still to come, so that all of them take part.
         val queue = if (shuffled) listOf(tracks[start]) + tracks.filterIndexed { position, _ -> position != start } else tracks
         player.setMediaItems(queue.map(app.sources::unresolved), if (shuffled) 0 else start, 0)
@@ -468,6 +502,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun toggleRepeat() { controller?.let { it.repeatMode = (it.repeatMode + 1) % 3 } }
     fun queue(track: Track, next: Boolean = false) {
+        if (AiContent.blocked(track, aiAllowed)) { aiContentIsOff(); return }
         val player = controller ?: return
         if (player.mediaItemCount == 0) { play(listOf(track)); return }
         // A track added by hand plays ahead of the rest of the queue, so "Add to queue" goes after the tracks that were added before it.
@@ -561,16 +596,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun import(uris: List<Uri>) = viewModelScope.launch {
         var imported = 0
+        var alreadyThere = 0
         for (uri in uris) {
             try {
                 app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                app.importer.import(uri, direct = true); imported++
+                // A file that a download became comes back as the downloaded track, which has the id of the TIDAL song and not the id of a file.
+                if (app.importer.import(uri, direct = true).isFile) imported++ else alreadyThere++
             } catch (error: Exception) { if (error is CancellationException) throw error; notify(app.getString(R.string.notify_import_failed)) }
         }
         if (imported > 0) notify(app.resources.getQuantityString(R.plurals.notify_files_added, imported, imported))
+        else if (alreadyThere > 0) notify(app.getString(R.string.notify_already_local))
     }
 
     fun download(track: Track, quiet: Boolean = false) = viewModelScope.launch {
+        // A track that may not play is not downloaded either, whichever rule or button asked for it.
+        if (AiContent.blocked(track, aiAllowed)) { if (!quiet) aiContentIsOff(); return@launch }
         if (track.onDevice || withContext(Dispatchers.IO) { app.library.get(track.id)?.onDevice == true }) { if (!quiet) notify(app.getString(R.string.notify_already_local)); return@launch }
         if (!app.tidal.signedIn) { if (!quiet) notify(app.getString(R.string.notify_download_sign_in)); return@launch }
         if (ui.value.settings.offline) { if (!quiet) notify(app.getString(R.string.notify_download_offline)); return@launch }
@@ -747,7 +787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.settings.autoplay || !state.signedIn || state.settings.offline || last.isFile) return
         viewModelScope.launch {
             val known = state.playback.queue.map(Track::id).toSet()
-            val similar = try { RepeatPolicy.dropRecent(app.tidal.trackRadio(last.id).filterNot { it.id in known }, Track::id, recentlyPlayed()) }
+            val similar = try { RepeatPolicy.dropRecent(playable(app.tidal.trackRadio(last.id)).filterNot { it.id in known }, Track::id, recentlyPlayed()) }
             catch (error: Exception) { if (error is CancellationException) throw error; return@launch }
             if (similar.isEmpty()) return@launch
             val first = player.mediaItemCount
@@ -757,6 +797,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val aiAllowed get() = ui.value.settings.allowAiContent
+
+    /** The tracks that may play. Radio, mixes and the music that follows the queue take only these. */
+    private fun playable(tracks: List<Track>) = AiContent.playable(tracks, aiAllowed)
+
+    /** Tells the listener why a track that TIDAL marks as AI-generated does not play. */
+    fun aiContentIsOff() = notify(app.getString(R.string.notify_ai_off))
+
     /** The ids of the tracks that played within the window of the avoid repeats setting. Empty when the setting is off. */
     private suspend fun recentlyPlayed(): Set<String> {
         val minutes = ui.value.settings.avoidRepeatMinutes
@@ -764,24 +812,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTrackRadio(track: Track) = accountAction {
-        val radio = RepeatPolicy.dropRecent(app.tidal.trackRadio(track.id).filterNot { it.id == track.id }, Track::id, recentlyPlayed())
+        val radio = RepeatPolicy.dropRecent(playable(app.tidal.trackRadio(track.id)).filterNot { it.id == track.id }, Track::id, recentlyPlayed())
         if (radio.isEmpty()) notify(app.getString(R.string.notify_no_radio_track)) else play(listOf(track) + radio)
     }
     fun playArtistRadio(artistId: String) = accountAction {
-        val radio = RepeatPolicy.dropRecent(app.tidal.artistRadio(artistId), Track::id, recentlyPlayed())
+        val radio = RepeatPolicy.dropRecent(playable(app.tidal.artistRadio(artistId)), Track::id, recentlyPlayed())
         if (radio.isEmpty()) notify(app.getString(R.string.notify_no_radio_artist)) else play(radio)
     }
     fun playArtistTopTracks(artistId: String, shuffle: Boolean = false) = accountAction {
-        val tracks = app.tidal.artistTopTracks(artistId)
+        val tracks = playable(app.tidal.artistTopTracks(artistId))
         if (tracks.isEmpty()) notify(app.getString(R.string.notify_artist_empty)) else playTracks(tracks, shuffle)
     }
     fun playMix(mixId: String, shuffle: Boolean = false) = accountAction {
-        val tracks = app.tidal.mixTracks(mixId)
+        val tracks = playable(app.tidal.mixTracks(mixId))
         if (tracks.isEmpty()) notify(app.getString(R.string.notify_mix_empty)) else playTracks(tracks, shuffle)
     }
     /** Plays [tracks] from the first one, or shuffled from a random one. Playing in order leaves shuffle as it is. */
-    fun playTracks(tracks: List<Track>, shuffle: Boolean, source: String = "") {
-        if (tracks.isEmpty()) return
+    fun playTracks(list: List<Track>, shuffle: Boolean, source: String = "") {
+        if (list.isEmpty()) return
+        val tracks = playable(list)
+        if (tracks.isEmpty()) { aiContentIsOff(); return }
         play(tracks, if (shuffle) tracks.indices.random() else 0, source, if (shuffle) true else null)
     }
 
@@ -1009,6 +1059,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        app.tidal.onLibraryWritten = null
         if (networkCallbackRegistered) runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
         MediaController.releaseFuture(controllerFuture); super.onCleared()
     }
