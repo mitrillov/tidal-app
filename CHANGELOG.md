@@ -4,6 +4,8 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-03
+
 ### Added
 
 - AI tag on tracks and albums that TIDAL marks as AI-generated
@@ -21,6 +23,7 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 - Library changes made on other devices show within about a minute
 - Backup, restore and download folder pickers start at the top of the storage
 - Text of the Connect TIDAL card
+- Saved tracks tab of the Library renamed to Tracks
 
 ### Removed
 
@@ -33,8 +36,10 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 - Period names cut off on the listening statistics page at large text sizes
 - Downloaded songs listed twice when their file is added by hand or found in a folder
 - Title of the listening statistics and download queue pages sitting lower than on other pages
-- Theme page titled Appearance
-- Labels cut off in the sample screens of the theme page on phones with three navigation buttons
+- Labels cut off in the theme samples on phones with three navigation buttons
+- Download queue listed twice on On device while one download runs and another has failed
+- Back button of the download queue page sitting further right than on other pages
+- Player naming the album as the source after Shuffle of the saved tracks
 
 ## [0.8.1] - 2026-11-24
 
