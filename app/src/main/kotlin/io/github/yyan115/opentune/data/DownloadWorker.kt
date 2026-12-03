@@ -173,9 +173,11 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
     }
 
-    // The request code sets this intent apart from the ones that open the app from the player, which lead to the app and not to the queue.
+    // The intent looks like the one of the launcher, so it reaches the app that is open and leaves it what it was started as. The request code
+    // sets it apart from the ones that open the app from the player, which lead to the app and not to the queue.
     private fun openQueue(): PendingIntent = PendingIntent.getActivity(applicationContext, OPEN_QUEUE_REQUEST,
-        Intent(applicationContext, MainActivity::class.java).putExtra(MainActivity.EXTRA_DOWNLOAD_QUEUE, true),
+        Intent(applicationContext, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .putExtra(MainActivity.EXTRA_DOWNLOAD_QUEUE, true),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     override suspend fun getForegroundInfo(): ForegroundInfo = notification(applicationContext.getString(R.string.download_preparing), 0)

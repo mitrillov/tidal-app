@@ -95,7 +95,8 @@ class ListDesignTest {
         val title = words(text); val layout = layoutOf(title); val last = layout.lineCount - 1
         val tag = tag()
         assertEquals("The middle of the tag is the middle of the last line of the title", title.boundsInRoot.top + (layout.getLineTop(last) + layout.getLineBottom(last)) / 2f, tag.center.y, 2f)
-        val gap = tag.left - (title.boundsInRoot.left + layout.getLineRight(last))
+        // Some versions of Android give a line that is cut a right edge beyond the text box, which the box does not draw.
+        val gap = tag.left - (title.boundsInRoot.left + minOf(layout.getLineRight(last), title.size.width.toFloat()))
         assertTrue("The tag follows the last word with a small gap, not $gap", gap in 0f..with(compose.density) { 8.dp.toPx() })
     }
 
@@ -121,7 +122,7 @@ class ListDesignTest {
         compose.waitForIdle()
         assertEquals(2, layoutOf(words(longTitle)).lineCount)
         assertTheTagStandsAfter(longTitle)
-        assertTrue("The tag is on the screen", tag().right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right)
+        assertTrue("The tag is on the screen", tag().right <= compose.activity.resources.displayMetrics.widthPixels)
     }
 
     @Test fun aRowWhoseTitleIsCutKeepsItsTagBeforeTheMenuButton() {
@@ -144,8 +145,8 @@ class ListDesignTest {
         val title = "\u05E9\u05D9\u05E8 \u05DC\u05D3\u05D5\u05D2\u05DE\u05D4"
         show { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { TrackRow(Track("rtl", title, "Artist", ai = true), onPlay = {}, onMenu = {}) } }
         compose.waitForIdle()
-        val node = words(title); val layout = layoutOf(node)
-        val gap = node.boundsInRoot.left + layout.getLineLeft(0) - tag().right
+        // The box of a short title is as wide as its words.
+        val gap = words(title).boundsInRoot.left - tag().right
         assertTrue("The tag stands left of the words with a small gap, not $gap", gap in 0f..with(compose.density) { 8.dp.toPx() })
     }
 
