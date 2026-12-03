@@ -30,11 +30,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
@@ -51,6 +53,7 @@ import io.github.yyan115.opentune.core.Release
 import io.github.yyan115.opentune.core.Track
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 val LocalOfflineMode = staticCompositionLocalOf { false }
@@ -153,7 +156,8 @@ fun TaggedTitle(text: String, ai: Boolean, style: TextStyle, modifier: Modifier 
         var below = false
         val room = if (!constraints.hasBoundedWidth) Constraints.Infinity else {
             val whole = linesIn(constraints.maxWidth)
-            val fits = !whole.hasVisualOverflow && whole.getLineRight(whole.lineCount - 1) + gap + tag.width <= constraints.maxWidth
+            val end = whole.lineCount - 1
+            val fits = !whole.hasVisualOverflow && whole.getLineRight(end) - whole.getLineLeft(end) + gap + tag.width <= constraints.maxWidth
             val narrow = (constraints.maxWidth - tag.width - gap).coerceAtLeast(0)
             below = !fits && !whole.hasVisualOverflow && whole.lineCount < maxLines && narrow < whole.multiParagraph.minIntrinsicWidth
             if (fits || below) constraints.maxWidth else narrow
@@ -161,14 +165,21 @@ fun TaggedTitle(text: String, ai: Boolean, style: TextStyle, modifier: Modifier 
         val title = words.measure(Constraints(maxWidth = room))
         val layout = linesIn(room)
         val last = layout.lineCount - 1
-        val end = ceil(layout.getLineRight(last)).toInt().coerceAtMost(title.width)
-        val x = if (below) 0 else end + gap
+        // The tag follows the last word. In text that is read from the right to the left, that is the left end of the line, and the title moves
+        // over when the line starts too near the edge to leave room there.
+        val leftward = layout.getParagraphDirection(layout.getLineStart(last)) == ResolvedTextDirection.Rtl
+        val after = if (leftward) floor(layout.getLineLeft(last)).toInt() - gap - tag.width else ceil(layout.getLineRight(last)).toInt().coerceAtMost(title.width) + gap
+        val shift = if (below) 0 else (-after).coerceAtLeast(0)
+        val x = if (!below) after + shift else if (leftward) (title.width - tag.width).coerceAtLeast(0) else 0
         val line = layout.getLineBottom(last) - layout.getLineTop(last)
         val top = if (below) title.height + ((line - tag.height) / 2f).roundToInt().coerceAtLeast(0)
             else ((layout.getLineTop(last) + layout.getLineBottom(last)) / 2f - tag.height / 2f).roundToInt().coerceAtLeast(0)
-        layout(maxOf(constraints.minWidth, title.width, x + tag.width), maxOf(title.height, top + tag.height)) {
-            title.placeRelative(0, 0)
-            tag.placeRelative(x, top)
+        val block = maxOf(shift + title.width, x + tag.width)
+        val width = maxOf(constraints.minWidth, block)
+        layout(width, maxOf(title.height, top + tag.height)) {
+            val start = if (layoutDirection == LayoutDirection.Rtl) width - block else 0
+            title.place(start + shift, 0)
+            tag.place(start + x, top)
         }
     }
 }

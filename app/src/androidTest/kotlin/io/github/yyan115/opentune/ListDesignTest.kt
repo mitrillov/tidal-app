@@ -1,5 +1,7 @@
 package io.github.yyan115.opentune
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -136,6 +138,15 @@ class ListDesignTest {
         assertEquals(bounds("row-false").height, bounds("row-true").height, 0.5f)
         val artists = compose.onAllNodesWithText("An artist", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("The artist of the marked song starts where the other one does", artists[0].boundsInRoot.left, artists[1].boundsInRoot.left, 0.5f)
+    }
+
+    @Test fun theTagFollowsATitleThatIsReadFromTheRightOnItsLeft() {
+        val title = "\u05E9\u05D9\u05E8 \u05DC\u05D3\u05D5\u05D2\u05DE\u05D4"
+        show { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { TrackRow(Track("rtl", title, "Artist", ai = true), onPlay = {}, onMenu = {}) } }
+        compose.waitForIdle()
+        val node = words(title); val layout = layoutOf(node)
+        val gap = node.boundsInRoot.left + layout.getLineLeft(0) - tag().right
+        assertTrue("The tag stands left of the words with a small gap, not $gap", gap in 0f..with(compose.density) { 8.dp.toPx() })
     }
 
     @Test fun aLongListOfMarkedSongsWithOneTitleScrollsToTheEndAndBack() {

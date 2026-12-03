@@ -10,7 +10,7 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ### Changed
 
-- AI tag after the title of a track or an album instead of before the artist
+- AI tag moved from before the artist to after the title of a track or an album
 - Less space above the number of tracks in the Library and under On device
 
 ### Fixed
