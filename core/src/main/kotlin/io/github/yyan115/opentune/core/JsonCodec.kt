@@ -30,6 +30,7 @@ object JsonCodec {
             peak = number(value, "peak"),
             tags = tags(value),
             ai = value.optBoolean("ai"),
+            isrc = text(value, "isrc"),
         )
     }
 
@@ -132,6 +133,7 @@ object JsonCodec {
         track.peak?.let { put("peak", it) }
         if (track.tags.isNotEmpty()) put("tags", JSONArray(track.tags))
         if (track.ai) put("ai", true)
+        if (track.isrc.isNotBlank()) put("isrc", track.isrc)
     }
 
     fun decodeTrack(value: JSONObject) = Track(
@@ -147,6 +149,7 @@ object JsonCodec {
         replayGain = number(value, "replayGain"), peak = number(value, "peak"),
         tags = value.optJSONArray("tags")?.let { array -> (0 until array.length()).map(array::getString) }.orEmpty(),
         ai = value.optBoolean("ai"),
+        isrc = text(value, "isrc"),
     )
 
     fun encodeTracks(tracks: List<Track>) = JSONArray().apply { tracks.forEach { put(encodeTrack(it)) } }.toString()

@@ -199,6 +199,8 @@ class TidalClient(
         page(request("artists/$id/albums", mapOf("limit" to "100", "offset" to "$offset"))) { JsonCodec.release(it, ReleaseType.ALBUM) }
     }
 
+    suspend fun trackIsrc(id: String): String = request("tracks/$id").optString("isrc").takeUnless { it == "null" }.orEmpty()
+
     suspend fun stream(id: String, quality: AudioQuality): StreamInfo {
         val stream = StreamManifest.parse(request("tracks/$id/playbackinfopostpaywall", mapOf("audioquality" to quality.name,
             "playbackmode" to "STREAM", "assetpresentation" to "FULL")))

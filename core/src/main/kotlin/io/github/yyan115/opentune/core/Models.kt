@@ -19,6 +19,7 @@ data class Track(
     val tags: List<String> = emptyList(),
     /** Whether TIDAL marks the track as AI-generated. */
     val ai: Boolean = false,
+    val isrc: String = "",
 ) {
     /** A file that the listener added from the device. It has no TIDAL page, lyrics or radio. */
     val isFile get() = isDeviceId(id)

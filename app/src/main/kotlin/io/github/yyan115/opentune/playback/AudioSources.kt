@@ -71,22 +71,45 @@ class AudioSources(private val app: OpenTuneApp) {
         if (app.settings.state.value.offline) throw ServiceException(0, "This track is not available offline. Download it first.", Problem.NOT_AVAILABLE_OFFLINE)
         val settings = app.settings.state.value
         val quality = if (wifi()) settings.quality else settings.mobileQuality
-        val stream = try {
-            when {
-                settings.useArcod -> app.arcod.stream(track.id, quality, app.sessions.arcodToken())
-                settings.monochromeEndpoint.isNotBlank() -> monochrome.stream(settings.monochromeEndpoint, track.id, quality)
-                else -> app.tidal.stream(track.id, quality)
-            }
-        } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException || !settings.useArcod || !settings.youtubeFallback ||
-                (error !is ServiceException && error !is java.io.IOException)) throw error
-            try {
-                youtube.stream(track)
-            } catch (_: ServiceException) {
-                throw error
-            }
+        val stream = when {
+            settings.useArcod -> resolveArcod(track, quality, settings.youtubeFallback)
+            settings.monochromeEndpoint.isNotBlank() -> monochrome.stream(settings.monochromeEndpoint, track.id, quality)
+            else -> app.tidal.stream(track.id, quality)
         }
         return item(track, stream)
+    }
+
+    private suspend fun resolveArcod(track: Track, quality: io.github.yyan115.opentune.core.AudioQuality, tryYoutube: Boolean): StreamInfo {
+        val primary = try {
+            val isrc = track.isrc.ifBlank {
+                try {
+                    app.tidal.trackIsrc(track.id)
+                } catch (_: ServiceException) {
+                    ""
+                } catch (_: java.io.IOException) {
+                    ""
+                }
+            }
+            return app.arcod.stream(track.copy(isrc = isrc), quality, app.sessions.arcodToken())
+        } catch (error: ServiceException) {
+            error
+        } catch (error: java.io.IOException) {
+            error
+        }
+        if (tryYoutube) {
+            try {
+                return youtube.stream(track)
+            } catch (_: ServiceException) {
+                // Continue with the listener's TIDAL session.
+            }
+        }
+        try {
+            return app.tidal.stream(track.id, quality)
+        } catch (_: ServiceException) {
+            throw primary
+        } catch (_: java.io.IOException) {
+            throw primary
+        }
     }
 
     fun item(track: Track, stream: StreamInfo): MediaItem {
