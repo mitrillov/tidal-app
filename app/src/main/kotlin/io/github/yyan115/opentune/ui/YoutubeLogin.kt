@@ -3,6 +3,7 @@ package io.github.yyan115.opentune.ui
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -19,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.yyan115.opentune.R
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.delay
 
 private const val MUSIC = "https://music.youtube.com/"
 private const val SIGN_IN = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F"
@@ -38,8 +41,18 @@ private const val SIGN_IN = "https://accounts.google.com/ServiceLogin?continue=h
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun YoutubeLogin(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) {
-    var onMusic by remember { mutableStateOf(false) }
+    var sessionReady by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var delayed by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    LaunchedEffect(sessionReady) {
+        if (!sessionReady) {
+            delay(15_000)
+            delayed = true
+        } else {
+            delayed = false
+        }
+    }
     AppDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn,
     )) {
@@ -47,8 +60,8 @@ internal fun YoutubeLogin(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-                    Button(enabled = onMusic, onClick = {
-                        val session = youtubeSession(CookieManager.getInstance().getCookie(MUSIC))
+                    Button(enabled = sessionReady, onClick = {
+                        val session = currentYoutubeSession()
                         if (session != null) {
                             onSignedIn(session)
                         } else {
@@ -57,6 +70,11 @@ internal fun YoutubeLogin(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) {
                     }) { Text(stringResource(R.string.youtube_finish_sign_in)) }
                 }
                 if (failed) Text(stringResource(R.string.youtube_login_failed), Modifier.padding(12.dp))
+                if (!sessionReady && (delayed || failed)) {
+                    TextButton(onClick = { webView?.loadUrl(MUSIC) }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(stringResource(R.string.youtube_continue_music))
+                    }
+                }
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
@@ -68,19 +86,37 @@ internal fun YoutubeLogin(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) {
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                             webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                    request.isForMainFrame && !trustedYoutubeLoginUrl(request.url.toString())
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                    if (!request.isForMainFrame || trustedYoutubeLoginUrl(request.url.toString())) return false
+                                    if (io.github.yyan115.opentune.BuildConfig.DEBUG) {
+                                        android.util.Log.d("OpenTuneYouTube", "Blocked redirect host: ${request.url.host ?: "(none)"}")
+                                    }
+                                    sessionReady = currentYoutubeSession() != null
+                                    failed = !sessionReady
+                                    return true
+                                }
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                                    onMusic = false
                                     failed = false
                                     if (!trustedYoutubeLoginUrl(url)) view.stopLoading()
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {
-                                    onMusic = url.toHttpUrlOrNull()?.host == "music.youtube.com" && trustedYoutubeLoginUrl(url)
+                                    if (trustedYoutubeLoginUrl(url)) sessionReady = currentYoutubeSession() != null
+                                    if (io.github.yyan115.opentune.BuildConfig.DEBUG) {
+                                        android.util.Log.d("OpenTuneYouTube", "Page host: ${url.toHttpUrlOrNull()?.host}, session ready: $sessionReady")
+                                    }
+                                }
+
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                    if (!request.isForMainFrame) return
+                                    failed = !sessionReady
+                                    if (io.github.yyan115.opentune.BuildConfig.DEBUG) {
+                                        android.util.Log.d("OpenTuneYouTube", "Page error ${error.errorCode} on ${request.url.host}")
+                                    }
                                 }
                             }
+                            webView = this
                             loadUrl(SIGN_IN)
                         }
                     },
@@ -99,7 +135,14 @@ internal fun YoutubeLogin(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) {
 internal fun trustedYoutubeLoginUrl(value: String): Boolean {
     val url = value.toHttpUrlOrNull() ?: return false
     return url.isHttps && url.port == 443 && url.username.isEmpty() && url.password.isEmpty() &&
-        url.host in setOf("music.youtube.com", "www.youtube.com", "accounts.google.com", "gds.google.com", "myaccount.google.com")
+        url.host in setOf("music.youtube.com", "www.youtube.com", "account.youtube.com", "accounts.youtube.com",
+            "consent.youtube.com", "accounts.google.com", "consent.google.com", "gds.google.com", "myaccount.google.com")
+}
+
+private fun currentYoutubeSession(): String? {
+    val cookies = CookieManager.getInstance()
+    return youtubeSession(cookies.getCookie("https://www.youtube.com/"))
+        ?: youtubeSession(cookies.getCookie(MUSIC))
 }
 
 internal fun youtubeSession(header: String?): String? {

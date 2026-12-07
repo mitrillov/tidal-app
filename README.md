@@ -88,7 +88,7 @@ Streaming requires a TIDAL subscription. OpenTune uses TIDAL's unofficial interf
 
 ## Streaming backends
 
-After signing in to TIDAL, open **Settings → TIDAL → Streaming backend**. This branch defaults to the official ArcoD instance for audio. It tries guest playback before using the optional ArcoD email account under **ArcoD account**. Turn ArcoD off to use a Monochrome-compatible HTTPS API, or leave the URL blank for direct TIDAL streaming. TIDAL supplies the catalog and library and handles music videos and downloads.
+After signing in to TIDAL, open **Settings → TIDAL → Streaming backend**. This branch defaults to the official ArcoD instance for audio. It tries guest playback before using the optional ArcoD email account under **ArcoD account**. Turn ArcoD off to stream directly from TIDAL. TIDAL supplies the catalog and library and handles music videos and downloads.
 
 OpenTune searches ArcoD's Qobuz catalog for the TIDAL recording. It checks the ISRC and duration when the ISRC is available. Otherwise it requires one match on title and version, artist, album, and duration.
 

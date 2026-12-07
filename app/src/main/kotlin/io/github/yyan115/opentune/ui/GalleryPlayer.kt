@@ -190,7 +190,7 @@ fun NowPlayingScreen(state: AppState, vm: MainViewModel, sheet: PlayerSheet, onC
             }
         }
     }
-    if (source) SourceDetailsSheet(state.playback.quality, state.playingTrack, vm) { source = false }
+    if (source) SourceDetailsSheet(state.playback.quality, state.playingTrack, vm, state.playback.audioProvider) { source = false }
     if (timer) SleepTimerSheet(state, vm) { timer = false }
 }
 

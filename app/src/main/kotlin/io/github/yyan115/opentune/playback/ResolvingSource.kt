@@ -15,6 +15,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.Allocator
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.JsonCodec
+import io.github.yyan115.opentune.core.AudioProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,9 +50,12 @@ class ResolvingSource(private val app: OpenTuneApp, private val original: MediaI
                         original.mediaMetadata.extras?.let { extras -> item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build() } ?: item
                     }
                     val offlineCopy = app.library.get(track.id)?.localUri?.startsWith("opentune-offline:") == true
+                    val youtube = app.sources.provider(track.id) == AudioProvider.YOUTUBE_MUSIC
                     handler.post {
                         if (scope === owner) {
-                            val factory = DefaultMediaSourceFactory(app.sources.dataSource(app.settings.state.value.offline || offlineCopy || track.localUri?.startsWith("opentune-offline:") == true))
+                            val factory = DefaultMediaSourceFactory(app.sources.dataSource(
+                                app.settings.state.value.offline || offlineCopy || track.localUri?.startsWith("opentune-offline:") == true,
+                                youtube = youtube))
                             drmProvider?.let(factory::setDrmSessionManagerProvider)
                             factory.setLoadErrorHandlingPolicy(loadPolicy ?: androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(LOAD_RETRIES))
                             val source = factory.createMediaSource(resolved)

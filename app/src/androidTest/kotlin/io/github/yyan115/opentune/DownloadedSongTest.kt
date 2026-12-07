@@ -58,7 +58,7 @@ class DownloadedSongTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Audio details").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Audio details").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("source-origin", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("source-origin", useUnmergedTree = true).assertTextContains("TIDAL")
+        compose.onNodeWithTag("source-origin", useUnmergedTree = true).assertTextContains("Not reported")
         compose.onNodeWithContentDescription("Close sheet").performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, height * 0.08f)) }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("source-origin", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         finishTheDownload()

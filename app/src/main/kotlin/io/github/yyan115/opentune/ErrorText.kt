@@ -22,8 +22,7 @@ internal fun Problem.textRes(): Int = when (this) {
     Problem.SESSION_EXPIRED -> R.string.error_session_expired
     Problem.SESSION_NOT_RENEWED -> R.string.error_session_not_renewed
     Problem.LOSSY_AUDIO -> R.string.error_lossy_audio
-    Problem.MONOCHROME_HTTP -> R.string.error_monochrome_http
-    Problem.MONOCHROME_LOSSY -> R.string.error_monochrome_lossy
+    Problem.ARCOD_LOSSY -> R.string.error_arcod_lossy
     Problem.ARCOD_HTTP -> R.string.error_arcod_http
     Problem.YOUTUBE_UNAVAILABLE -> R.string.error_youtube_unavailable
     Problem.PREVIEW_ONLY -> R.string.error_preview_only
@@ -53,7 +52,7 @@ internal fun Problem.textRes(): Int = when (this) {
 /** A message for the user in the language of the device. */
 fun Context.problemText(error: Throwable): String = when (error) {
     is ServiceException -> when (error.problem) {
-        Problem.HTTP_OTHER, Problem.MONOCHROME_HTTP, Problem.ARCOD_HTTP, Problem.SCROBBLE_LISTEN_REJECTED, Problem.SCROBBLE_CHECK_FAILED -> getString(error.problem.textRes(), error.status)
+        Problem.HTTP_OTHER, Problem.ARCOD_HTTP, Problem.SCROBBLE_LISTEN_REJECTED, Problem.SCROBBLE_CHECK_FAILED -> getString(error.problem.textRes(), error.status)
         else -> getString(error.problem.textRes())
     }
     is ProtectedStreamException -> getString(Problem.PROTECTED_STREAM.textRes())

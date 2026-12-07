@@ -83,14 +83,14 @@ object ScreenCatalog {
             "many credits" to CreditsUi("An album", loading = false, credits = (1..20).map { Credit("Role $it", listOf(Contributor("A person with a long name $it", "$it"), Contributor("Another", "x$it"))) })))
             add(ScreenCase("CreditsSheet", name) { CreditsSheet(ui, {}, {}) })
         for ((name, track) in listOf("streamed" to Fixtures.track(1), "downloaded" to Fixtures.track(2, onDevice = true), "file" to Fixtures.track(3, file = true)))
-            add(ScreenCase("SourceDetailsSheet", name) { vm -> SourceDetailsSheet(track.quality.orEmpty(), track, vm, {}) })
+            add(ScreenCase("SourceDetailsSheet", name) { vm -> SourceDetailsSheet(track.quality.orEmpty(), track, vm) {} })
         // A phone that failed the check of the 24-bit output says so in the sheet, and the line must fit on every screen.
         add(ScreenCase("SourceDetailsSheet", "24-bit not supported") { vm ->
             val before = androidx.compose.runtime.remember { OutputPolicy.state }
             androidx.compose.runtime.remember { OutputPolicyState().also { it.block("The check failed."); OutputPolicy.state = it } }
             androidx.compose.runtime.DisposableEffect(Unit) { onDispose { OutputPolicy.state = before } }
             val track = Fixtures.track(5).copy(quality = "FLAC · 24-bit · 96 kHz")
-            SourceDetailsSheet(track.quality.orEmpty(), track, vm, {})
+            SourceDetailsSheet(track.quality.orEmpty(), track, vm) {}
         })
         add(ScreenCase("SleepTimerSheet", "idle") { vm -> SleepTimerSheet(AppState(), vm) {} })
         add(ScreenCase("EqualizerSheet", "default") { EqualizerSheet(Settings(welcomeDone = true), {}, {}) })

@@ -60,6 +60,7 @@ data class PlaybackState(
     val shuffle: Boolean = false, val repeat: Int = Player.REPEAT_MODE_OFF,
     val quality: String = "", val error: String? = null, val noConnection: Boolean = false,
     val nextIndex: Int = -1, val source: String = "",
+    val audioProvider: io.github.yyan115.opentune.core.AudioProvider? = null,
 ) { val track: Track? get() = queue.getOrNull(index) }
 
 enum class LyricsStatus { Idle, Loading, Ready, None, Offline, Error }
@@ -168,6 +169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     clock.value = player.currentPosition.coerceAtLeast(0)
                     ui.update { it.copy(playback = it.playback.copy(
                         quality = it.playback.track?.let { track -> PlaybackQuality.of(app.sources.quality(track.id), track.quality, it.local.firstOrNull { saved -> saved.id == track.id }?.quality) }.orEmpty(),
+                        audioProvider = it.playback.track?.let { track -> app.sources.provider(track.id) },
                         duration = player.duration.takeIf { d -> d > 0 } ?: it.playback.track?.durationMs ?: 0)) }
                 }
             }
@@ -932,6 +934,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ui.update { it.copy(playback = it.playback.copy(queue = queue, index = player.currentMediaItemIndex.coerceAtLeast(0),
             playing = player.isPlaying, buffering = player.playbackState == Player.STATE_BUFFERING,
             shuffle = player.shuffleModeEnabled, repeat = player.repeatMode, quality = quality, nextIndex = player.nextMediaItemIndex,
+            audioProvider = queue.getOrNull(player.currentMediaItemIndex)?.let { track -> app.sources.provider(track.id) },
             error = if (player.playerError == null) null else it.playback.error, noConnection = player.playerError != null && it.playback.noConnection)) }
     }
 

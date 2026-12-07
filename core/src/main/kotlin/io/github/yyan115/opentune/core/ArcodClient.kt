@@ -47,7 +47,7 @@ class ArcodClient(http: OkHttpClient) {
             "audio/mpeg" -> "mp3"
             else -> throw ServiceException(502, "ArcoD returned an unsupported audio type.", Problem.STREAM_UNSUPPORTED)
         }
-        if (tier != "5" && codec != "flac") throw ServiceException(406, "ArcoD returned lossy audio.", Problem.MONOCHROME_LOSSY)
+        if (tier != "5" && codec != "flac") throw ServiceException(406, "ArcoD returned lossy audio.", Problem.ARCOD_LOSSY)
         val media = data.optString("url")
         try {
             StreamManifest.requireHttps(media)
@@ -60,7 +60,7 @@ class ArcodClient(http: OkHttpClient) {
         http.newCall(probe).execute().use {
             if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD media returned HTTP ${it.code}.", Problem.ARCOD_HTTP)
         }
-        StreamInfo(uri = media, mimeType = mime, codec = codec, quality = quality.name)
+        StreamInfo(uri = media, mimeType = mime, codec = codec, quality = quality.name, provider = AudioProvider.ARCOD)
     }
 
     private fun findQobuzId(track: Track): String {

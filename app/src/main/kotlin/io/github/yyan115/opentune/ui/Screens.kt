@@ -400,6 +400,15 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
     var streamingBackend by remember { mutableStateOf(false) }
     var arcodAccount by remember { mutableStateOf(false) }
     var youtubeAccount by remember { mutableStateOf(false) }
+    var arcodConnected by remember { mutableStateOf(false) }
+    var youtubeConnected by remember { mutableStateOf(false) }
+    LaunchedEffect(vm) {
+        val accounts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            (vm.app.sessions.arcodToken() != null) to (vm.app.sessions.youtubeCookies() != null)
+        }
+        arcodConnected = accounts.first
+        youtubeConnected = accounts.second
+    }
     var signOut by remember { mutableStateOf(false) }
     var normalization by remember { mutableStateOf(false) }
     var equalizer by remember { mutableStateOf(false) }
@@ -422,18 +431,20 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         if (state.signedIn) {
             item { SectionTitle(stringResource(R.string.settings_tidal)) }
             item { SettingRow(OpenTuneIcons.Radio, stringResource(R.string.settings_streaming_backend),
-                stringResource(when {
-                    settings.useArcod -> R.string.streaming_arcod
-                    settings.monochromeEndpoint.isBlank() -> R.string.streaming_tidal
-                    else -> R.string.streaming_monochrome
-                }),
+                stringResource(if (settings.useArcod) R.string.streaming_arcod else R.string.streaming_tidal),
                 { streamingBackend = true }) }
             if (settings.useArcod) {
-                item { SettingRow(OpenTuneIcons.AccountCircle, stringResource(R.string.arcod_account), onClick = { arcodAccount = true }) }
+                item { SettingRow(OpenTuneIcons.AccountCircle,
+                    stringResource(if (arcodConnected) R.string.arcod_connected else R.string.arcod_account),
+                    onClick = { arcodAccount = true },
+                    trailing = { Icon(if (arcodConnected) OpenTuneIcons.CheckCircle else OpenTuneIcons.ChevronRight, null) }) }
                 item { SwitchRow(OpenTuneIcons.Radio, stringResource(R.string.youtube_backup), settings.youtubeFallback,
                     { enabled -> vm.settings { it.copy(youtubeFallback = enabled) } }) }
                 if (settings.youtubeFallback) {
-                    item { SettingRow(OpenTuneIcons.AccountCircle, stringResource(R.string.youtube_account), onClick = { youtubeAccount = true }) }
+                    item { SettingRow(OpenTuneIcons.AccountCircle,
+                        stringResource(if (youtubeConnected) R.string.youtube_connected else R.string.youtube_account),
+                        onClick = { youtubeAccount = true },
+                        trailing = { Icon(if (youtubeConnected) OpenTuneIcons.CheckCircle else OpenTuneIcons.ChevronRight, null) }) }
                 }
             }
             item { SettingRow(OpenTuneIcons.Wifi, stringResource(R.string.settings_quality_wifi), stringResource(settings.quality.labelRes()), { quality = true }) }
@@ -485,12 +496,10 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
     if (normalization) NormalizationDialog(settings.normalization, { value -> vm.settings { it.copy(normalization = value) } }) { normalization = false }
     if (equalizer) EqualizerSheet(settings, { next -> vm.settings { next } }) { equalizer = false }
     if (scrobbling) ScrobbleDialog(settings, vm) { scrobbling = false }
-    if (arcodAccount) StreamingAccounts(arcod = true) { arcodAccount = false }
-    if (youtubeAccount) StreamingAccounts(arcod = false) { youtubeAccount = false }
+    if (arcodAccount) StreamingAccounts(arcod = true, onAccountChanged = { arcodConnected = it }) { arcodAccount = false }
+    if (youtubeAccount) StreamingAccounts(arcod = false, onAccountChanged = { youtubeConnected = it }) { youtubeAccount = false }
     if (streamingBackend) {
         var useArcod by remember { mutableStateOf(settings.useArcod) }
-        var endpoint by remember { mutableStateOf(settings.monochromeEndpoint) }
-        val valid = useArcod || endpoint.isBlank() || io.github.yyan115.opentune.core.MonochromeClient.isValidEndpoint(endpoint)
         AppDialog(onDismissRequest = { streamingBackend = false },
             title = { Text(stringResource(R.string.settings_streaming_backend)) },
             text = { Column {
@@ -498,14 +507,10 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
                     Text(stringResource(R.string.streaming_arcod), Modifier.weight(1f))
                     Switch(checked = useArcod, onCheckedChange = { useArcod = it })
                 }
-                if (!useArcod) {
-                    Text(stringResource(R.string.streaming_backend_description))
-                    OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth().padding(top = 12.dp),
-                        label = { Text(stringResource(R.string.streaming_endpoint)) }, singleLine = true, isError = !valid)
-                }
+                Text(stringResource(R.string.streaming_backend_description))
             } },
-            confirmButton = { DialogConfirm(enabled = valid, onClick = {
-                vm.settings { it.copy(useArcod = useArcod, monochromeEndpoint = if (useArcod) it.monochromeEndpoint else endpoint.trim()) }
+            confirmButton = { DialogConfirm(onClick = {
+                vm.settings { it.copy(useArcod = useArcod) }
                 streamingBackend = false
             }) { Text(stringResource(R.string.action_save)) } },
             dismissButton = { DialogDismiss(onClick = { streamingBackend = false }) { Text(stringResource(R.string.action_cancel)) } })

@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
+internal fun StreamingAccounts(arcod: Boolean, onAccountChanged: (Boolean) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenTuneApp
     val scope = rememberCoroutineScope()
@@ -38,6 +38,7 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
         scope.launch {
             try {
                 signedIn = withContext(Dispatchers.IO) { action() }
+                onAccountChanged(signedIn)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -68,7 +69,8 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
         title = { Text(stringResource(if (arcod) R.string.arcod_account else R.string.youtube_account)) },
         text = { Column {
             Text(stringResource(when {
-                signedIn -> R.string.settings_connected
+                signedIn && arcod -> R.string.arcod_connected
+                signedIn -> R.string.youtube_connected
                 arcod -> R.string.arcod_guest_text
                 else -> R.string.youtube_guest_text
             }))

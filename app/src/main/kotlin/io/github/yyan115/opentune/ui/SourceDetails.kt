@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yyan115.opentune.core.DocumentKey
 import io.github.yyan115.opentune.core.Track
+import io.github.yyan115.opentune.core.AudioProvider
 import io.github.yyan115.opentune.core.formatDuration
 import io.github.yyan115.opentune.playback.OutputPolicy
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,7 @@ private fun volumeName(volume: String): String = if (volume == "primary") string
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.media3.common.util.UnstableApi
 @Composable
-fun SourceDetailsSheet(label: String, track: Track?, vm: MainViewModel?, onClose: () -> Unit) {
+fun SourceDetailsSheet(label: String, track: Track?, vm: MainViewModel?, provider: AudioProvider? = null, onClose: () -> Unit) {
     val source = SourceReadout.from(label)
     val notReported = stringResource(R.string.source_not_reported)
     val context = LocalContext.current
@@ -81,7 +82,14 @@ fun SourceDetailsSheet(label: String, track: Track?, vm: MainViewModel?, onClose
             // The sheet closes by a drag down, by Back and by a tap outside, as the credits do, so it has no button for it.
             Text(stringResource(R.string.source_title), Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium)
             val rows = buildList {
-                if (track != null) add(Triple("source-origin", stringResource(R.string.source_origin), stringResource(when { track.isFile -> R.string.source_origin_file; track.onDevice -> R.string.source_origin_download; else -> R.string.source_origin_stream })))
+                if (track != null) add(Triple("source-origin", stringResource(R.string.source_origin), stringResource(when {
+                    provider == AudioProvider.TIDAL -> R.string.streaming_tidal
+                    provider == AudioProvider.ARCOD -> R.string.streaming_arcod
+                    provider == AudioProvider.YOUTUBE_MUSIC -> R.string.streaming_youtube
+                    track.isFile -> R.string.source_origin_file
+                    track.onDevice -> R.string.source_origin_download
+                    else -> R.string.source_not_reported
+                })))
                 add(Triple("source-codec", stringResource(R.string.source_codec), source.codec.ifBlank { notReported }))
                 if (source.bits != null || source.bitrate == null || track?.isFile != true) add(Triple("source-bits", stringResource(R.string.source_bit_depth), source.bitsText() ?: notReported))
                 add(Triple("source-rate", stringResource(R.string.source_sample_rate), source.rateText() ?: notReported))

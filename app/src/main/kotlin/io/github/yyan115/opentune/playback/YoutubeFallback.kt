@@ -4,6 +4,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.Problem
+import io.github.yyan115.opentune.core.AudioProvider
 import io.github.yyan115.opentune.core.ServiceException
 import io.github.yyan115.opentune.core.StreamInfo
 import io.github.yyan115.opentune.core.Track
@@ -37,7 +38,8 @@ class YoutubeFallback(private val app: OpenTuneApp) {
         val file = cookies?.let { File.createTempFile("yt-session-", ".txt", app.cacheDir) }
         try {
             if (file != null) file.writeText(cookies)
-            val search = request("ytsearch5:${track.artist} ${track.title} official audio", file)
+            val query = listOf(track.artist, track.title, track.album).filter(String::isNotBlank).distinct().joinToString(" ")
+            val search = request("ytsearch8:$query", file)
             search.addOption("--flat-playlist")
             search.addOption("--dump-single-json")
             val entries = execute(dl, search)?.optJSONArray("entries") ?: return null
@@ -55,7 +57,8 @@ class YoutubeFallback(private val app: OpenTuneApp) {
                     it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.host.endsWith(".googlevideo.com")
                 } ?: continue
                 val mime = if (result.optString("ext") == "m4a") "audio/mp4" else "audio/webm"
-                return StreamInfo(uri = url.toString(), mimeType = mime, codec = result.optString("acodec"), quality = "YouTube Music")
+                return StreamInfo(uri = url.toString(), mimeType = mime, codec = result.optString("acodec"),
+                    quality = "YouTube Music", provider = AudioProvider.YOUTUBE_MUSIC)
             }
             return null
         } finally {

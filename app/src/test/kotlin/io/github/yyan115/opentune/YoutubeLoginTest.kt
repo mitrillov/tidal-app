@@ -9,6 +9,8 @@ class YoutubeLoginTest {
     @Test fun loginNavigationStaysOnAllowedHttpsHosts() {
         assertTrue(trustedYoutubeLoginUrl("https://accounts.google.com/ServiceLogin"))
         assertTrue(trustedYoutubeLoginUrl("https://music.youtube.com/"))
+        assertTrue(trustedYoutubeLoginUrl("https://accounts.youtube.com/"))
+        assertTrue(trustedYoutubeLoginUrl("https://consent.youtube.com/"))
         assertFalse(trustedYoutubeLoginUrl("https://music.youtube.com.example.org/"))
         assertFalse(trustedYoutubeLoginUrl("https://example.org@accounts.google.com/"))
         assertFalse(trustedYoutubeLoginUrl("http://accounts.google.com/"))

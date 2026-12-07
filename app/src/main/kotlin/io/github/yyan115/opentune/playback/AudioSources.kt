@@ -20,7 +20,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.StreamInfo
-import io.github.yyan115.opentune.core.MonochromeClient
+import io.github.yyan115.opentune.core.AudioProvider
 import io.github.yyan115.opentune.core.Track
 import org.json.JSONObject
 import java.io.File
@@ -31,8 +31,10 @@ import java.util.concurrent.ConcurrentHashMap
 @UnstableApi
 class AudioSources(private val app: OpenTuneApp) {
     private val qualities = ConcurrentHashMap<String, String>()
+    private val providers = ConcurrentHashMap<String, AudioProvider>()
     private val gains = ConcurrentHashMap<String, Gains>()
     fun quality(id: String): String? = qualities[id]
+    fun provider(id: String): AudioProvider? = providers[id]
     fun gains(id: String): Gains? = gains[id]
     /** Called on any thread when the gain of a track becomes known. */
     @Volatile var onGains: ((String) -> Unit)? = null
@@ -43,13 +45,13 @@ class AudioSources(private val app: OpenTuneApp) {
     private val streamingCache by lazy { SimpleCache(File(app.cacheDir, "streaming_audio"), LeastRecentlyUsedCacheEvictor(256L * 1024 * 1024), StandaloneDatabaseProvider(app)) }
     /** A silent connection fails after twelve seconds, so the player retries before its buffer runs dry. */
     private val streamingHttp by lazy { app.http.newBuilder().connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build() }
-    private val monochrome by lazy { MonochromeClient(streamingHttp) }
     private val youtube by lazy { YoutubeFallback(app) }
     private val upstream: DataSource.Factory by lazy { DefaultDataSource.Factory(app, OkHttpDataSource.Factory(streamingHttp)) }
-    fun dataSource(offlineOnly: Boolean = false): CacheDataSource.Factory = CacheDataSource.Factory()
+    fun dataSource(offlineOnly: Boolean = false, youtube: Boolean = false): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache).setCacheWriteDataSinkFactory(null)
         .setUpstreamDataSourceFactory(if (offlineOnly) DefaultDataSource.Factory(app, androidx.media3.datasource.PlaceholderDataSource.FACTORY)
-            else CacheDataSource.Factory().setCache(streamingCache).setUpstreamDataSourceFactory(upstream))
+            else CacheDataSource.Factory().setCache(streamingCache).setUpstreamDataSourceFactory(
+                if (youtube) DataSource.Factory { BoundedRangeSource(upstream.createDataSource()) } else upstream))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     fun downloadSource(): CacheDataSource.Factory = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream)
@@ -61,6 +63,7 @@ class AudioSources(private val app: OpenTuneApp) {
     }
 
     suspend fun resolve(track: Track): MediaItem {
+        providers.remove(track.id)
         val saved = app.library.get(track.id) ?: track
         saved.localUri?.let { local ->
             if (local.startsWith("opentune-offline:")) return item(saved, readOffline(saved.id))
@@ -71,11 +74,9 @@ class AudioSources(private val app: OpenTuneApp) {
         if (app.settings.state.value.offline) throw ServiceException(0, "This track is not available offline. Download it first.", Problem.NOT_AVAILABLE_OFFLINE)
         val settings = app.settings.state.value
         val quality = if (wifi()) settings.quality else settings.mobileQuality
-        val stream = when {
-            settings.useArcod -> resolveArcod(track, quality, settings.youtubeFallback)
-            settings.monochromeEndpoint.isNotBlank() -> monochrome.stream(settings.monochromeEndpoint, track.id, quality)
-            else -> app.tidal.stream(track.id, quality)
-        }
+        val stream = if (settings.useArcod) resolveArcod(track, quality, settings.youtubeFallback)
+            else app.tidal.stream(track.id, quality)
+        providers[track.id] = stream.provider
         return item(track, stream)
     }
 

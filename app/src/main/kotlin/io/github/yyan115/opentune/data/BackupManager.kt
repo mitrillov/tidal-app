@@ -25,7 +25,6 @@ class BackupManager(private val app: OpenTuneApp) {
             put("format", "opentune-backup"); put("version", 1); put("createdAt", System.currentTimeMillis())
             put("settings", JSONObject().apply {
                 put("quality", settings.quality.name); put("mobileQuality", settings.mobileQuality.name); put("downloadOnWifi", settings.downloadOnWifi)
-                put("monochromeEndpoint", settings.monochromeEndpoint)
                 put("useArcod", settings.useArcod); put("youtubeFallback", settings.youtubeFallback)
                 put("theme", settings.theme); put("normalization", settings.normalization)
                 put("equalizer", settings.equalizer); put("equalizerLevels", JSONArray(settings.equalizerLevels)); put("bitPerfect", settings.bitPerfect); put("allowAiContent", settings.allowAiContent)
@@ -58,9 +57,7 @@ class BackupManager(private val app: OpenTuneApp) {
                 fun quality(name: String, fallback: AudioQuality) = runCatching { AudioQuality.valueOf(values.getString(name)) }.getOrDefault(fallback)
                 current.copy(
                     quality = quality("quality", current.quality), mobileQuality = quality("mobileQuality", current.mobileQuality),
-                    monochromeEndpoint = values.optString("monochromeEndpoint", current.monochromeEndpoint).trim()
-                        .takeIf { it.isBlank() || io.github.yyan115.opentune.core.MonochromeClient.isValidEndpoint(it) } ?: current.monochromeEndpoint,
-                    useArcod = values.optBoolean("useArcod", if (values.has("monochromeEndpoint")) values.optString("monochromeEndpoint").isBlank() else current.useArcod),
+                    useArcod = values.optBoolean("useArcod", current.useArcod),
                     youtubeFallback = values.optBoolean("youtubeFallback", current.youtubeFallback),
                     downloadOnWifi = values.optBoolean("downloadOnWifi", current.downloadOnWifi),
                     theme = io.github.yyan115.opentune.ui.migrateTheme(values.optString("theme", current.theme), values.optString("colorTheme").ifBlank { null }),
