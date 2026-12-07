@@ -37,6 +37,7 @@ class DownloadWorkerTest {
         app.settings.update { it.copy(offline = false) }
         // Android 12 and later refuse the foreground service of work that starts while the app is in the background.
         val worker = TestListenableWorkerBuilder<DownloadWorker>(app).setInputData(workDataOf("track" to JsonCodec.encodeTrack(track).toString()))
+            .setTags(listOf("provider:TIDAL"))
             .setForegroundUpdater { _, _, _ -> Futures.immediateFailedFuture(IllegalStateException("Not allowed to start a foreground service")) }
             .build()
         val result = runBlocking { worker.doWork() }
@@ -53,6 +54,7 @@ class DownloadWorkerTest {
         // A download shows its notification once its turn has come. The notification takes a moment here, so that the downloads overlap.
         fun worker(index: Int) = TestListenableWorkerBuilder<DownloadWorker>(app)
             .setInputData(workDataOf("track" to JsonCodec.encodeTrack(track.copy(id = "22000${20 + index}")).toString()))
+            .setTags(listOf("provider:TIDAL"))
             .setForegroundUpdater { _, _, _ ->
                 val now = inside.incrementAndGet(); peak.updateAndGet { maxOf(it, now) }
                 SettableFuture.create<Void>().also { future -> timer.schedule({ inside.decrementAndGet(); future.set(null) }, 300, TimeUnit.MILLISECONDS) }
@@ -69,7 +71,10 @@ class DownloadWorkerTest {
         val manager = androidx.work.WorkManager.getInstance(app)
         manager.cancelAllWorkByTag("audio-download").result.get()
         val tracks = (0 until 8).map { track.copy(id = "22001${10 + it}", title = "Queued $it") }
-        tracks.forEach { app.library.save(it); io.github.yyan115.opentune.data.DownloadRequests.enqueue(app, it, wifiOnly = false) }
+        tracks.forEach {
+            app.library.save(it)
+            io.github.yyan115.opentune.data.DownloadRequests.enqueue(app, it, wifiOnly = false, provider = io.github.yyan115.opentune.core.AudioProvider.TIDAL)
+        }
         val snapshots = mutableListOf<List<androidx.work.WorkInfo>>()
         runBlocking {
             kotlinx.coroutines.withTimeout(60_000) {

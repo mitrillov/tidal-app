@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.dash.offline.DashDownloader
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -20,13 +21,13 @@ import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.JsonCodec
 import io.github.yyan115.opentune.core.StreamManifest
 import io.github.yyan115.opentune.core.Track
+import io.github.yyan115.opentune.core.AudioProvider
 import io.github.yyan115.opentune.playback.AudioSources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.InterruptedIOException
@@ -75,9 +76,11 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         var temporary: File? = null
         var dash: DashDownloader? = null
         var stored: DownloadFiles.Stored? = null
+        var provider = DownloadRequests.providerOf(tags)
         return try {
             enterForeground(track.title)
-            val stream = app.tidal.stream(track.id, app.settings.state.value.quality)
+            val stream = app.sources.resolveStream(track, app.settings.state.value.quality, provider, preferYoutubeAccount = true)
+            provider = stream.provider
             if (stream.dashManifest != null) {
                 // The segments arrive first, which is most of the work. Then they become one tagged audio file in the download folder.
                 val item = MediaItem.Builder().setUri(app.sources.manifestUri(stream)).setMimeType(MimeTypes.APPLICATION_MPD).build()
@@ -103,27 +106,36 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 val directory = File(app.filesDir, "downloads").apply { mkdirs() }
                 val part = File(directory, AudioSources.safeId(track.id) + ".part")
                 temporary = part
-                app.http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    check(response.isSuccessful) { "The audio download failed (HTTP ${response.code})." }
-                    val length = response.body.contentLength()
+                val source = app.sources.downloadAudioSource(stream.provider)
+                try {
+                    val length = source.open(DataSpec(android.net.Uri.parse(url)))
                     var total = 0L
-                    response.body.byteStream().use { input -> part.outputStream().use { output ->
+                    part.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             if (isStopped || app.settings.state.value.offline) throw InterruptedIOException("Download paused")
-                            val count = input.read(buffer)
+                            val count = source.read(buffer, 0, buffer.size)
                             if (count < 0) break
                             output.write(buffer, 0, count); total += count
                             check(total <= 2L * 1024 * 1024 * 1024) { "The audio file exceeds the download limit." }
                             if (length > 0) progress((total * SEGMENT_SHARE / length).toInt())
                         }
                         output.fd.sync()
-                    } }
+                    }
                     check(total > 0 && (length <= 0 || total == length)) { "The download was interrupted." }
+                } finally {
+                    source.close()
                 }
                 val header = ByteArray(4).also { bytes -> part.inputStream().use { it.read(bytes) } }
-                val flac = header.contentEquals("fLaC".toByteArray())
-                stored = app.downloadFiles.create(app.exporter.fileName(track, if (flac) "flac" else "m4a"), if (flac) "audio/flac" else "audio/mp4") { output -> part.inputStream().use { it.copyTo(output) } }
+                val (extension, mime) = when {
+                    header.contentEquals("fLaC".toByteArray()) -> "flac" to "audio/flac"
+                    stream.mimeType == "audio/mpeg" -> "mp3" to "audio/mpeg"
+                    stream.mimeType == "audio/webm" -> "webm" to "audio/webm"
+                    else -> "m4a" to "audio/mp4"
+                }
+                stored = app.downloadFiles.create(app.exporter.fileName(track, extension), mime) { output ->
+                    part.inputStream().use { it.copyTo(output) }
+                }
                 part.delete()
             }
             val file = checkNotNull(stored)
@@ -132,13 +144,19 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
             progress(100)
             Result.success()
         } catch (error: Exception) {
+            val httpStatus = (error as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+            if (io.github.yyan115.opentune.BuildConfig.DEBUG) {
+                android.util.Log.w("OpenTuneDownload", "Download failed: ${error.javaClass.simpleName}, HTTP status: $httpStatus, bytes: ${temporary?.length() ?: 0}")
+            }
             temporary?.delete()
             stored?.let { runCatching { app.downloadFiles.delete(it.uri) } }
             dash?.let { runCatching { it.remove() } }
             if (dash != null) app.sources.offlineFile(track.id).delete()
-            if (isStopped) throw error
+            if (isStopped || error is kotlinx.coroutines.CancellationException) throw error
             if (app.settings.state.value.offline) return Result.retry()
-            Result.failure(workDataOf("error" to downloadErrorCode(error)))
+            val code = if (provider == AudioProvider.YOUTUBE_MUSIC && httpStatus in listOf(401, 403)) "youtube_forbidden"
+                else downloadErrorCode(error)
+            Result.failure(workDataOf("error" to code))
         }
     }
 

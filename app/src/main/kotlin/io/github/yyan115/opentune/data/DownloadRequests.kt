@@ -1,6 +1,5 @@
 package io.github.yyan115.opentune.data
 
-import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -11,6 +10,7 @@ import androidx.work.workDataOf
 import androidx.media3.common.util.UnstableApi
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.JsonCodec
+import io.github.yyan115.opentune.core.AudioProvider
 import io.github.yyan115.opentune.core.Track
 
 /** Queues downloads. The player service and the screens share these rules. */
@@ -26,12 +26,17 @@ object DownloadRequests {
      * Queues the download of a track. The work waits for an unmetered network unless [wifiOnly] is false.
      * The downloads run one at a time in the order of their [order], which is the order in which they were queued.
      */
-    fun enqueue(context: Context, track: Track, wifiOnly: Boolean, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, order: Long = DownloadOrder.next()) {
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf("track" to JsonCodec.encodeTrack(track).toString()))
+    fun enqueue(app: OpenTuneApp, track: Track, wifiOnly: Boolean, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP,
+        order: Long = DownloadOrder.next(), provider: AudioProvider? = app.sources.provider(track.id)) {
+        val builder = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf("track" to JsonCodec.encodeTrack(track).toString()))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkTypeFor(wifiOnly)).build())
-            .addTag("audio-download").addTag("track:${track.id}").addTag(DownloadOrder.tag(order)).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("download:${track.id}", policy, request)
+            .addTag("audio-download").addTag("track:${track.id}").addTag(DownloadOrder.tag(order))
+        provider?.let { builder.addTag("provider:${it.name}") }
+        WorkManager.getInstance(app).enqueueUniqueWork("download:${track.id}", policy, builder.build())
     }
+
+    fun providerOf(tags: Set<String>): AudioProvider? =
+        AudioProvider.entries.firstOrNull { "provider:${it.name}" in tags }
 
     /**
      * A queued download keeps the network rule that it was queued with. This queues the downloads that still wait again with the current rule,
@@ -41,7 +46,7 @@ object DownloadRequests {
         // The downloads keep their place in the order.
         WorkManager.getInstance(app).getWorkInfosByTag("audio-download").get().filter { it.state == WorkInfo.State.ENQUEUED }.forEach { work ->
             val track = work.tags.firstOrNull { it.startsWith("track:") }?.removePrefix("track:")?.let(app.library::get) ?: return@forEach
-            enqueue(app, track, wifiOnly, ExistingWorkPolicy.REPLACE, DownloadOrder.orderOf(work.tags) ?: DownloadOrder.next())
+            enqueue(app, track, wifiOnly, ExistingWorkPolicy.REPLACE, DownloadOrder.orderOf(work.tags) ?: DownloadOrder.next(), providerOf(work.tags))
         }
     }
 
@@ -50,11 +55,11 @@ object DownloadRequests {
 
     /**
      * Downloads a track that just counted as played, when the listener turned that option on. A local file, a track that is on the device
-     * already and every case without an account or with offline mode on are left out.
+     * already and tracks played in offline mode are left out.
      */
     fun afterPlay(app: OpenTuneApp, track: Track) {
         val settings = app.settings.state.value
-        if (!settings.downloadPlayed || settings.offline || !app.tidal.signedIn || track.isFile || !hasRoom(app)) return
+        if (!settings.downloadPlayed || settings.offline || track.isFile || !hasRoom(app)) return
         if (app.library.get(track.id)?.onDevice == true) return
         app.library.save(track)
         enqueue(app, track, settings.downloadOnWifi)

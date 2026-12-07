@@ -76,6 +76,7 @@ fun Context.downloadErrorText(code: String?): String {
         if (problem != null) return problemText(ServiceException(parts.getOrNull(1)?.toIntOrNull() ?: 0, parts[0], problem))
     }
     return when (code) {
+        "youtube_forbidden" -> getString(R.string.download_youtube_forbidden)
         "folder" -> getString(R.string.download_error_folder)
         "interrupted" -> getString(R.string.download_error_interrupted)
         "save" -> getString(R.string.download_error_save)

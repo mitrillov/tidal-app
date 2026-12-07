@@ -20,10 +20,12 @@ import kotlin.math.abs
 
 @androidx.media3.common.util.UnstableApi
 class YoutubeFallback(private val app: OpenTuneApp) {
-    suspend fun stream(track: Track): StreamInfo = withTimeoutOrNull(35_000) {
+    suspend fun stream(track: Track, preferAccount: Boolean = false): StreamInfo = withTimeoutOrNull(35_000) {
         runInterruptible(Dispatchers.IO) {
             try {
-                resolve(track, null) ?: app.sessions.youtubeCookies()?.let { resolve(track, it) }
+                val cookies = app.sessions.youtubeCookies()
+                if (preferAccount && cookies != null) resolve(track, cookies) ?: resolve(track, null)
+                else resolve(track, null) ?: cookies?.let { resolve(track, it) }
             } catch (error: InterruptedException) {
                 throw error
             } catch (_: Exception) {

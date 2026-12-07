@@ -116,7 +116,10 @@ fun DownloadQueuePage(state: AppState, vm: MainViewModel) {
                         }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!work.state.isFinished) IconButton(onClick = { vm.cancelDownload(work) }) { Icon(OpenTuneIcons.Close, stringResource(R.string.download_cancel)) }
-                    else if (track != null) TextButton(onClick = { vm.download(track) }) { Text(stringResource(R.string.action_retry)) }
+                    else if (track != null) TextButton(onClick = {
+                        vm.download(track, provider = io.github.yyan115.opentune.data.DownloadRequests.providerOf(work.tags)
+                            ?: vm.app.sources.provider(track.id))
+                    }) { Text(stringResource(R.string.action_retry)) }
                 }
                 if (transferring) LinearProgressIndicator(progress = { work.progress.getInt("progress", 0) / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), drawStopIndicator = {})
             }

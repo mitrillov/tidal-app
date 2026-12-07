@@ -21,6 +21,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.StreamInfo
 import io.github.yyan115.opentune.core.AudioProvider
+import io.github.yyan115.opentune.core.AudioQuality
 import io.github.yyan115.opentune.core.Track
 import org.json.JSONObject
 import java.io.File
@@ -50,9 +51,13 @@ class AudioSources(private val app: OpenTuneApp) {
     fun dataSource(offlineOnly: Boolean = false, youtube: Boolean = false): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache).setCacheWriteDataSinkFactory(null)
         .setUpstreamDataSourceFactory(if (offlineOnly) DefaultDataSource.Factory(app, androidx.media3.datasource.PlaceholderDataSource.FACTORY)
-            else CacheDataSource.Factory().setCache(streamingCache).setUpstreamDataSourceFactory(
-                if (youtube) DataSource.Factory { BoundedRangeSource(upstream.createDataSource()) } else upstream))
+            else CacheDataSource.Factory().setCache(streamingCache).setUpstreamDataSourceFactory(networkSource(youtube)))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+    private fun networkSource(youtube: Boolean): DataSource.Factory =
+        if (youtube) DataSource.Factory { BoundedRangeSource(upstream.createDataSource()) } else upstream
+
+    fun downloadAudioSource(provider: AudioProvider): DataSource = networkSource(provider == AudioProvider.YOUTUBE_MUSIC).createDataSource()
 
     fun downloadSource(): CacheDataSource.Factory = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream)
     fun clearStreamingCache() { streamingCache.keys.toList().forEach(streamingCache::removeResource) }
@@ -74,24 +79,39 @@ class AudioSources(private val app: OpenTuneApp) {
         if (app.settings.state.value.offline) throw ServiceException(0, "This track is not available offline. Download it first.", Problem.NOT_AVAILABLE_OFFLINE)
         val settings = app.settings.state.value
         val quality = if (wifi()) settings.quality else settings.mobileQuality
-        val stream = if (settings.useArcod) resolveArcod(track, quality, settings.youtubeFallback)
-            else app.tidal.stream(track.id, quality)
+        val stream = resolveStream(track, quality)
         providers[track.id] = stream.provider
         return item(track, stream)
     }
 
-    private suspend fun resolveArcod(track: Track, quality: io.github.yyan115.opentune.core.AudioQuality, tryYoutube: Boolean): StreamInfo {
-        val primary = try {
-            val isrc = track.isrc.ifBlank {
-                try {
-                    app.tidal.trackIsrc(track.id)
-                } catch (_: ServiceException) {
-                    ""
-                } catch (_: java.io.IOException) {
-                    ""
-                }
+    suspend fun resolveStream(track: Track, quality: AudioQuality, provider: AudioProvider? = null,
+        preferYoutubeAccount: Boolean = false): StreamInfo {
+        val settings = app.settings.state.value
+        return when (provider) {
+            AudioProvider.TIDAL -> app.tidal.stream(track.id, quality)
+            AudioProvider.ARCOD -> arcodStream(track, quality)
+            AudioProvider.YOUTUBE_MUSIC -> youtube.stream(track, preferYoutubeAccount)
+            null -> if (settings.useArcod) resolveArcod(track, quality, settings.youtubeFallback, preferYoutubeAccount)
+                else app.tidal.stream(track.id, quality)
+        }
+    }
+
+    private suspend fun arcodStream(track: Track, quality: AudioQuality): StreamInfo {
+        val isrc = track.isrc.ifBlank {
+            try {
+                app.tidal.trackIsrc(track.id)
+            } catch (_: ServiceException) {
+                ""
+            } catch (_: java.io.IOException) {
+                ""
             }
-            return app.arcod.stream(track.copy(isrc = isrc), quality, app.sessions.arcodToken())
+        }
+        return app.arcod.stream(track.copy(isrc = isrc), quality, app.sessions.arcodToken())
+    }
+
+    private suspend fun resolveArcod(track: Track, quality: AudioQuality, tryYoutube: Boolean, preferYoutubeAccount: Boolean): StreamInfo {
+        val primary = try {
+            return arcodStream(track, quality)
         } catch (error: ServiceException) {
             error
         } catch (error: java.io.IOException) {
@@ -99,7 +119,7 @@ class AudioSources(private val app: OpenTuneApp) {
         }
         if (tryYoutube) {
             try {
-                return youtube.stream(track)
+                return youtube.stream(track, preferYoutubeAccount)
             } catch (_: ServiceException) {
                 // Continue with the listener's TIDAL session.
             }

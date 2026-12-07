@@ -610,14 +610,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else if (alreadyThere > 0) notify(app.getString(R.string.notify_already_local))
     }
 
-    fun download(track: Track, quiet: Boolean = false) = viewModelScope.launch {
+    fun download(track: Track, quiet: Boolean = false,
+        provider: io.github.yyan115.opentune.core.AudioProvider? = app.sources.provider(track.id)) = viewModelScope.launch {
         // A track that may not play is not downloaded either, whichever rule or button asked for it.
         if (AiContent.blocked(track, aiAllowed)) { if (!quiet) aiContentIsOff(); return@launch }
         if (track.onDevice || withContext(Dispatchers.IO) { app.library.get(track.id)?.onDevice == true }) { if (!quiet) notify(app.getString(R.string.notify_already_local)); return@launch }
-        if (!app.tidal.signedIn) { if (!quiet) notify(app.getString(R.string.notify_download_sign_in)); return@launch }
+        val needsTidal = provider == io.github.yyan115.opentune.core.AudioProvider.TIDAL ||
+            (provider == null && !ui.value.settings.useArcod)
+        if (needsTidal && !app.tidal.signedIn) { if (!quiet) notify(app.getString(R.string.notify_download_sign_in)); return@launch }
         if (ui.value.settings.offline) { if (!quiet) notify(app.getString(R.string.notify_download_offline)); return@launch }
         withContext(Dispatchers.IO) { app.library.save(track) }
-        DownloadRequests.enqueue(app, track, ui.value.settings.downloadOnWifi)
+        DownloadRequests.enqueue(app, track, ui.value.settings.downloadOnWifi, provider = provider)
         if (!quiet) notify(app.getString(if (ui.value.settings.downloadOnWifi && !app.sources.wifi()) R.string.notify_download_queued_wifi else R.string.notify_download_queued))
     }
     fun cancelDownload(work: WorkInfo) { WorkManager.getInstance(app).cancelWorkById(work.id) }
