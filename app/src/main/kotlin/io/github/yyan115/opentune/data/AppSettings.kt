@@ -46,6 +46,9 @@ data class Settings(
     val setupShown: Boolean = false,
     /** The address of the folder that the listener picked for downloads. Empty for the default folder. See [io.github.yyan115.opentune.data.DownloadFolder]. */
     val downloadFolder: String = "",
+    val monochromeEndpoint: String = "",
+    val useArcod: Boolean = true,
+    val youtubeFallback: Boolean = true,
 ) {
     /** Turns the download of saved tracks on or off. Turning it on turns the download of played tracks off. */
     fun withDownloadSaved(on: Boolean) = copy(downloadSaved = on, downloadPlayed = downloadPlayed && !on)
@@ -76,7 +79,11 @@ class AppSettings(context: Context) {
         welcomeDone = preferences.getBoolean("welcomeDone", false), autoplay = preferences.getBoolean("autoplay", true),
         avoidRepeatMinutes = if (preferences.contains("avoidRepeatMinutes")) preferences.getInt("avoidRepeatMinutes", 0) else io.github.yyan115.opentune.data.RepeatWindow.fromHours(preferences.getInt("avoidRepeatHours", 0)), visualizer = preferences.getBoolean("visualizer", false),
         checkUpdates = preferences.getBoolean("checkUpdates", true), setupPending = preferences.getBoolean("setupPending", false),
-        setupShown = preferences.getBoolean("setupShown", false), downloadFolder = preferences.getString("downloadFolder", "").orEmpty()).exclusive())
+        setupShown = preferences.getBoolean("setupShown", false), downloadFolder = preferences.getString("downloadFolder", "").orEmpty(),
+        monochromeEndpoint = preferences.getString("monochromeEndpoint", "").orEmpty(),
+        useArcod = preferences.getBoolean("useArcod", !preferences.contains("monochromeEndpoint") ||
+            preferences.getString("monochromeEndpoint", "").isNullOrBlank()),
+        youtubeFallback = preferences.getBoolean("youtubeFallback", true)).exclusive())
     val state = mutable.asStateFlow()
     fun update(transform: (Settings) -> Settings) {
         val next = transform(mutable.value).exclusive()
@@ -89,7 +96,9 @@ class AppSettings(context: Context) {
             .putBoolean("downloadSaved", next.downloadSaved).putBoolean("downloadPlayed", next.downloadPlayed).remove("keepFavoritesOffline").putBoolean("scrobble", next.scrobble)
             .putString("scrobbleServer", next.scrobbleServer).putBoolean("welcomeDone", next.welcomeDone).putBoolean("autoplay", next.autoplay)
             .putInt("avoidRepeatMinutes", next.avoidRepeatMinutes).remove("avoidRepeatHours").putBoolean("visualizer", next.visualizer).putBoolean("checkUpdates", next.checkUpdates).putBoolean("setupPending", next.setupPending)
-            .putBoolean("setupShown", next.setupShown).putString("downloadFolder", next.downloadFolder).apply()
+            .putBoolean("setupShown", next.setupShown).putString("downloadFolder", next.downloadFolder)
+            .putString("monochromeEndpoint", next.monochromeEndpoint).putBoolean("useArcod", next.useArcod)
+            .putBoolean("youtubeFallback", next.youtubeFallback).apply()
         mutable.value = next
     }
 }

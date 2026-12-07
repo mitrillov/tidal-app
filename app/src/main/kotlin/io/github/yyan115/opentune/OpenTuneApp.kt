@@ -35,6 +35,7 @@ class OpenTuneApp : Application() {
     val downloadFiles by lazy { io.github.yyan115.opentune.data.DownloadFiles(this) }
     val folders by lazy { io.github.yyan115.opentune.data.LocalFolders(this) }
     val sources by lazy { AudioSources(this) }
+    val arcod by lazy { io.github.yyan115.opentune.core.ArcodClient(http) }
 
     /** Counts the times that the device regained a network, so that screens can request again what failed while it was away. */
     val networkEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)

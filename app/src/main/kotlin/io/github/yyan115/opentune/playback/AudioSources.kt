@@ -20,6 +20,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.StreamInfo
+import io.github.yyan115.opentune.core.MonochromeClient
 import io.github.yyan115.opentune.core.Track
 import org.json.JSONObject
 import java.io.File
@@ -42,6 +43,8 @@ class AudioSources(private val app: OpenTuneApp) {
     private val streamingCache by lazy { SimpleCache(File(app.cacheDir, "streaming_audio"), LeastRecentlyUsedCacheEvictor(256L * 1024 * 1024), StandaloneDatabaseProvider(app)) }
     /** A silent connection fails after twelve seconds, so the player retries before its buffer runs dry. */
     private val streamingHttp by lazy { app.http.newBuilder().connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build() }
+    private val monochrome by lazy { MonochromeClient(streamingHttp) }
+    private val youtube by lazy { YoutubeFallback(app) }
     private val upstream: DataSource.Factory by lazy { DefaultDataSource.Factory(app, OkHttpDataSource.Factory(streamingHttp)) }
     fun dataSource(offlineOnly: Boolean = false): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache).setCacheWriteDataSinkFactory(null)
@@ -67,7 +70,22 @@ class AudioSources(private val app: OpenTuneApp) {
         }
         if (app.settings.state.value.offline) throw ServiceException(0, "This track is not available offline. Download it first.", Problem.NOT_AVAILABLE_OFFLINE)
         val settings = app.settings.state.value
-        val stream = app.tidal.stream(track.id, if (wifi()) settings.quality else settings.mobileQuality)
+        val quality = if (wifi()) settings.quality else settings.mobileQuality
+        val stream = try {
+            when {
+                settings.useArcod -> app.arcod.stream(track.id, quality, app.sessions.arcodToken())
+                settings.monochromeEndpoint.isNotBlank() -> monochrome.stream(settings.monochromeEndpoint, track.id, quality)
+                else -> app.tidal.stream(track.id, quality)
+            }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException || !settings.useArcod || !settings.youtubeFallback ||
+                (error !is ServiceException && error !is java.io.IOException)) throw error
+            try {
+                youtube.stream(track)
+            } catch (_: ServiceException) {
+                throw error
+            }
+        }
         return item(track, stream)
     }
 

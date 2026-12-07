@@ -82,7 +82,10 @@ android {
     // The list of languages in the system settings follows the values-xx folders.
     androidResources { generateLocaleConfig = true }
     sourceSets.getByName("main").assets.srcDir(noticeAssets)
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs.useLegacyPackaging = true
+    }
     testOptions { animationsDisabled = true }
     lint { abortOnError = true; checkDependencies = true }
 }
@@ -90,6 +93,7 @@ tasks.named("preBuild") { dependsOn(copyNotices) }
 kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":core"))
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

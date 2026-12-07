@@ -117,6 +117,15 @@ class SecureSessionStore(context: Context, private val keySource: (() -> SecretK
 
     /** The ListenBrainz user token. It is stored encrypted like the TIDAL session. */
     fun scrobbleToken(): String? = readEncrypted("scrobble_token")?.takeIf(String::isNotBlank)
+    fun arcodToken(): String? = readEncrypted("arcod_token")
+    fun setArcodToken(token: String?) {
+        if (token == null) preferences.edit().remove("arcod_token").apply() else writeEncrypted("arcod_token", token)
+    }
+
+    fun youtubeCookies(): String? = readEncrypted("youtube_cookies")
+    fun setYoutubeCookies(cookies: String?) {
+        if (cookies == null) preferences.edit().remove("youtube_cookies").apply() else writeEncrypted("youtube_cookies", cookies)
+    }
     fun setScrobbleToken(token: String) {
         if (token.isBlank()) preferences.edit().remove("scrobble_token").apply() else writeEncrypted("scrobble_token", token.trim())
     }

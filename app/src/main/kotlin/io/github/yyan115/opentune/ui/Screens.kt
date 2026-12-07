@@ -397,6 +397,9 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
     val context = LocalContext.current
     var quality by remember { mutableStateOf(false) }
     var mobile by remember { mutableStateOf(false) }
+    var streamingBackend by remember { mutableStateOf(false) }
+    var arcodAccount by remember { mutableStateOf(false) }
+    var youtubeAccount by remember { mutableStateOf(false) }
     var signOut by remember { mutableStateOf(false) }
     var normalization by remember { mutableStateOf(false) }
     var equalizer by remember { mutableStateOf(false) }
@@ -418,6 +421,21 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         // These settings change how TIDAL is streamed and downloaded, so they appear once an account is connected.
         if (state.signedIn) {
             item { SectionTitle(stringResource(R.string.settings_tidal)) }
+            item { SettingRow(OpenTuneIcons.Radio, stringResource(R.string.settings_streaming_backend),
+                stringResource(when {
+                    settings.useArcod -> R.string.streaming_arcod
+                    settings.monochromeEndpoint.isBlank() -> R.string.streaming_tidal
+                    else -> R.string.streaming_monochrome
+                }),
+                { streamingBackend = true }) }
+            if (settings.useArcod) {
+                item { SettingRow(OpenTuneIcons.AccountCircle, stringResource(R.string.arcod_account), onClick = { arcodAccount = true }) }
+                item { SwitchRow(OpenTuneIcons.Radio, stringResource(R.string.youtube_backup), settings.youtubeFallback,
+                    { enabled -> vm.settings { it.copy(youtubeFallback = enabled) } }) }
+                if (settings.youtubeFallback) {
+                    item { SettingRow(OpenTuneIcons.AccountCircle, stringResource(R.string.youtube_account), onClick = { youtubeAccount = true }) }
+                }
+            }
             item { SettingRow(OpenTuneIcons.Wifi, stringResource(R.string.settings_quality_wifi), stringResource(settings.quality.labelRes()), { quality = true }) }
             item { SettingRow(OpenTuneIcons.SignalCellularAlt, stringResource(R.string.settings_quality_mobile), stringResource(settings.mobileQuality.labelRes()), { mobile = true }) }
             item { SwitchRow(OpenTuneIcons.Radio, stringResource(R.string.settings_autoplay), settings.autoplay, { value -> vm.settings { it.copy(autoplay = value) } }, stringResource(R.string.settings_autoplay_text)) }
@@ -467,6 +485,31 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
     if (normalization) NormalizationDialog(settings.normalization, { value -> vm.settings { it.copy(normalization = value) } }) { normalization = false }
     if (equalizer) EqualizerSheet(settings, { next -> vm.settings { next } }) { equalizer = false }
     if (scrobbling) ScrobbleDialog(settings, vm) { scrobbling = false }
+    if (arcodAccount) StreamingAccounts(arcod = true) { arcodAccount = false }
+    if (youtubeAccount) StreamingAccounts(arcod = false) { youtubeAccount = false }
+    if (streamingBackend) {
+        var useArcod by remember { mutableStateOf(settings.useArcod) }
+        var endpoint by remember { mutableStateOf(settings.monochromeEndpoint) }
+        val valid = useArcod || endpoint.isBlank() || io.github.yyan115.opentune.core.MonochromeClient.isValidEndpoint(endpoint)
+        AppDialog(onDismissRequest = { streamingBackend = false },
+            title = { Text(stringResource(R.string.settings_streaming_backend)) },
+            text = { Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.streaming_arcod), Modifier.weight(1f))
+                    Switch(checked = useArcod, onCheckedChange = { useArcod = it })
+                }
+                if (!useArcod) {
+                    Text(stringResource(R.string.streaming_backend_description))
+                    OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth().padding(top = 12.dp),
+                        label = { Text(stringResource(R.string.streaming_endpoint)) }, singleLine = true, isError = !valid)
+                }
+            } },
+            confirmButton = { DialogConfirm(enabled = valid, onClick = {
+                vm.settings { it.copy(useArcod = useArcod, monochromeEndpoint = if (useArcod) it.monochromeEndpoint else endpoint.trim()) }
+                streamingBackend = false
+            }) { Text(stringResource(R.string.action_save)) } },
+            dismissButton = { DialogDismiss(onClick = { streamingBackend = false }) { Text(stringResource(R.string.action_cancel)) } })
+    }
     if (changeFolder) AppDialog(onDismissRequest = { changeFolder = false }, title = { Text(stringResource(R.string.settings_download_folder_change_title)) },
         text = { Text(stringResource(R.string.settings_download_folder_change_text)) },
         confirmButton = { DialogConfirm(onClick = { changeFolder = false; downloadFolder.launch(StorageRoot.uri) }) { Text(stringResource(R.string.settings_download_folder_change)) } },
