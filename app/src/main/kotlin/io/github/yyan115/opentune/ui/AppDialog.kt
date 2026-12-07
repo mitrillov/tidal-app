@@ -26,6 +26,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+@Composable
+internal fun AppDialogWindow(onDismissRequest: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        ClearNavigationBar()
+        content()
+    }
+}
 
 /**
  * The dialog of the app. It takes its colours, corner shape and title typeface from the theme, so each theme has its own dialog.

@@ -1,9 +1,6 @@
 package io.github.yyan115.opentune.ui
 
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.webkit.CookieManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +30,7 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var youtubeLogin by remember { mutableStateOf(false) }
 
     fun update(action: suspend () -> Boolean) {
         busy = true
@@ -56,27 +54,15 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
         }
         busy = false
     }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) update {
-            val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = ByteArray(256_001)
-                var size = 0
-                while (size < bytes.size) {
-                    val read = input.read(bytes, size, bytes.size - size)
-                    if (read < 0) break
-                    size += read
-                }
-                require(size < bytes.size)
-                String(bytes, 0, size, Charsets.UTF_8)
-            } ?: error("No cookies file")
-            val cookies = text.lineSequence().filter { line ->
-                val domain = line.removePrefix("#HttpOnly_").substringBefore('\t').trimStart('.')
-                line.count { it == '\t' } == 6 && (domain == "youtube.com" || domain.endsWith(".youtube.com"))
-            }.toList()
-            require(cookies.isNotEmpty())
-            app.sessions.setYoutubeCookies(cookies.joinToString("\n", prefix = "# Netscape HTTP Cookie File\n", postfix = "\n"))
-            true
+    if (youtubeLogin) {
+        YoutubeLogin(onDismiss = { youtubeLogin = false }) { cookies ->
+            youtubeLogin = false
+            update {
+                app.sessions.setYoutubeCookies(cookies)
+                true
+            }
         }
+        return
     }
     AppDialog(onDismissRequest = onClose,
         title = { Text(stringResource(if (arcod) R.string.arcod_account else R.string.youtube_account)) },
@@ -93,19 +79,17 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
                     label = { Text(stringResource(R.string.streaming_password)) }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation())
             }
-            if (!arcod && !signedIn) {
-                androidx.compose.material3.TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/"))) }
-                }) { Text(stringResource(R.string.youtube_open)) }
-            }
-            if (failed) Text(stringResource(if (arcod) R.string.arcod_login_failed else R.string.youtube_cookie_failed))
+            if (failed) Text(stringResource(if (arcod) R.string.arcod_login_failed else R.string.youtube_login_failed))
         } },
         confirmButton = {
             DialogConfirm(enabled = !busy && (signedIn || !arcod || (email.isNotBlank() && password.isNotBlank())), onClick = {
                 when {
-                    signedIn -> update {
-                        if (arcod) app.sessions.setArcodToken(null) else app.sessions.setYoutubeCookies(null)
-                        false
+                    signedIn -> {
+                        if (!arcod) CookieManager.getInstance().removeAllCookies(null)
+                        update {
+                            if (arcod) app.sessions.setArcodToken(null) else app.sessions.setYoutubeCookies(null)
+                            false
+                        }
                     }
                     arcod -> {
                         val address = email.trim()
@@ -113,12 +97,11 @@ internal fun StreamingAccounts(arcod: Boolean, onClose: () -> Unit) {
                         password = ""
                         update { app.sessions.setArcodToken(app.arcod.login(address, secret)); true }
                     }
-                    else -> import.launch(arrayOf("text/plain", "application/octet-stream"))
+                    else -> youtubeLogin = true
                 }
             }) { Text(stringResource(when {
                 signedIn -> R.string.signout_confirm
-                arcod -> R.string.streaming_sign_in
-                else -> R.string.youtube_import
+                else -> R.string.streaming_sign_in
             })) }
         })
 }

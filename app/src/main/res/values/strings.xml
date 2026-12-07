@@ -27,10 +27,9 @@
     <string name="youtube_account">YouTube account</string>
     <string name="youtube_backup">YouTube Music fallback</string>
     <string name="arcod_guest_text">ArcoD tries guest playback first. Sign in with an ArcoD email account for requests that require an account.</string>
-    <string name="youtube_guest_text">YouTube Music tries guest playback first. To use your account when needed, sign in in your browser and import your own YouTube cookies file in Netscape format.</string>
-    <string name="youtube_import">Import cookies</string>
-    <string name="youtube_open">Open YouTube Music</string>
-    <string name="youtube_cookie_failed">Could not read YouTube cookies. Choose a Netscape cookies file for youtube.com.</string>
+    <string name="youtube_guest_text">YouTube Music tries guest playback first. You can sign in to Google to use your YouTube account when needed.</string>
+    <string name="youtube_finish_sign_in">Finish sign-in</string>
+    <string name="youtube_login_failed">Could not save your YouTube session. Confirm that you are signed in to YouTube Music and try again.</string>
     <string name="arcod_login_failed">Could not sign in to ArcoD. Check your email and password.</string>
     <string name="streaming_email">Email</string>
     <string name="streaming_password">Password</string>
