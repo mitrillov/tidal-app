@@ -37,7 +37,7 @@ class ArcodClient(http: OkHttpClient) {
         val data = try {
             json(request.build())
         } catch (error: ServiceException) {
-            if (token.isNullOrBlank() || error.status !in listOf(401, 403, 429)) throw error
+            if (token.isNullOrBlank() || error.status !in listOf(401, 403)) throw error
             json(request.header("Authorization", token).build())
         }
         val mime = data.optString("mimeType")
@@ -58,7 +58,7 @@ class ArcodClient(http: OkHttpClient) {
         // A one-byte request checks that before the player commits to this source.
         val probe = Request.Builder().url(media).header("Range", "bytes=0-0").build()
         http.newCall(probe).execute().use {
-            if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD media returned HTTP ${it.code}.", Problem.ARCOD_HTTP)
+            if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD media returned HTTP ${it.code}.", Problem.ARCOD_HTTP, it.header("Retry-After"))
         }
         StreamInfo(uri = media, mimeType = mime, codec = codec, quality = quality.name, provider = AudioProvider.ARCOD)
     }
@@ -99,7 +99,7 @@ class ArcodClient(http: OkHttpClient) {
     private fun noMatch() = ServiceException(404, "No verified Qobuz match for this TIDAL track.", Problem.TRACK_UNAVAILABLE)
 
     private fun json(request: Request): JSONObject = http.newCall(request).execute().use {
-        if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD returned HTTP ${it.code}.", Problem.ARCOD_HTTP)
+        if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD returned HTTP ${it.code}.", Problem.ARCOD_HTTP, it.header("Retry-After"))
         try {
             JSONObject(it.peekBody(128_000).string())
         } catch (_: org.json.JSONException) {

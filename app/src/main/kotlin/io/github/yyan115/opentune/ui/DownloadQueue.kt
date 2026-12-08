@@ -95,7 +95,19 @@ fun DownloadCard(entry: DownloadEntry, tracks: Map<String, Track>, onWifiOnly: B
 fun DownloadQueuePage(state: AppState, vm: MainViewModel) {
     val context = LocalContext.current
     val queue = queuedDownloads(state)
+    val cooldownMinutes = androidx.compose.runtime.produceState(0L, context) {
+        val preferences = context.getSharedPreferences(DownloadWorker.COOLDOWNS, android.content.Context.MODE_PRIVATE)
+        while (true) {
+            val remaining = (preferences.getLong(DownloadWorker.ARCOD_UNTIL, 0L) - System.currentTimeMillis()).coerceAtLeast(0)
+            value = (remaining + 59_999) / 60_000
+            kotlinx.coroutines.delay(1000)
+        }
+    }.value
     LazyColumn(Modifier.fillMaxSize().testTag("download-queue"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (cooldownMinutes > 0 && queue.any { !it.state.isFinished }) item {
+            Text(stringResource(R.string.download_arcod_cooldown, cooldownMinutes),
+                Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        }
         if (queue.isEmpty()) item {
             CenteredInFreeSpace(.6f) {
                 Text(stringResource(R.string.downloads_queue_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

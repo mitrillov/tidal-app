@@ -96,6 +96,8 @@ OpenTune searches ArcoD's Qobuz catalog for the TIDAL recording. It checks the I
 
 Downloads use the provider that resolved the track for playback. For a track without a resolved provider, downloads use the current streaming backend and its fallback rules. Files are available under **On device** after the download completes.
 
+YouTube downloads use yt-dlp's native downloader. OpenTune wraps WebM Opus audio in an Ogg container for Android without re-encoding it. If ArcoD returns HTTP 429, the queue waits and retries the same track. It uses ArcoD's `Retry-After` when supplied and starts with a one-minute cooldown otherwise.
+
 ## Build
 
 You need JDK 21, Android SDK 36 and Android build tools 35.0.0. Set `ANDROID_HOME` or put the SDK path in an untracked `local.properties` file.

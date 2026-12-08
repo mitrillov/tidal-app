@@ -57,7 +57,7 @@ class AudioSources(private val app: OpenTuneApp) {
     private fun networkSource(youtube: Boolean): DataSource.Factory =
         if (youtube) DataSource.Factory { BoundedRangeSource(upstream.createDataSource()) } else upstream
 
-    fun downloadAudioSource(provider: AudioProvider): DataSource = networkSource(provider == AudioProvider.YOUTUBE_MUSIC).createDataSource()
+    fun downloadAudioSource(): DataSource = upstream.createDataSource()
 
     fun downloadSource(): CacheDataSource.Factory = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream)
     fun clearStreamingCache() { streamingCache.keys.toList().forEach(streamingCache::removeResource) }
@@ -85,13 +85,13 @@ class AudioSources(private val app: OpenTuneApp) {
     }
 
     suspend fun resolveStream(track: Track, quality: AudioQuality, provider: AudioProvider? = null,
-        preferYoutubeAccount: Boolean = false): StreamInfo {
+        forDownload: Boolean = false): StreamInfo {
         val settings = app.settings.state.value
         return when (provider) {
             AudioProvider.TIDAL -> app.tidal.stream(track.id, quality)
             AudioProvider.ARCOD -> arcodStream(track, quality)
-            AudioProvider.YOUTUBE_MUSIC -> youtube.stream(track, preferYoutubeAccount)
-            null -> if (settings.useArcod) resolveArcod(track, quality, settings.youtubeFallback, preferYoutubeAccount)
+            AudioProvider.YOUTUBE_MUSIC -> youtube.stream(track, forDownload)
+            null -> if (settings.useArcod) resolveArcod(track, quality, settings.youtubeFallback, forDownload)
                 else app.tidal.stream(track.id, quality)
         }
     }
@@ -109,7 +109,7 @@ class AudioSources(private val app: OpenTuneApp) {
         return app.arcod.stream(track.copy(isrc = isrc), quality, app.sessions.arcodToken())
     }
 
-    private suspend fun resolveArcod(track: Track, quality: AudioQuality, tryYoutube: Boolean, preferYoutubeAccount: Boolean): StreamInfo {
+    private suspend fun resolveArcod(track: Track, quality: AudioQuality, tryYoutube: Boolean, forDownload: Boolean): StreamInfo {
         val primary = try {
             return arcodStream(track, quality)
         } catch (error: ServiceException) {
@@ -117,9 +117,10 @@ class AudioSources(private val app: OpenTuneApp) {
         } catch (error: java.io.IOException) {
             error
         }
+        if (forDownload && primary is ServiceException && primary.status == 429) throw primary
         if (tryYoutube) {
             try {
-                return youtube.stream(track, preferYoutubeAccount)
+                return youtube.stream(track, forDownload)
             } catch (_: ServiceException) {
                 // Continue with the listener's TIDAL session.
             }
@@ -132,6 +133,9 @@ class AudioSources(private val app: OpenTuneApp) {
             throw primary
         }
     }
+
+    suspend fun downloadYoutube(videoId: String, target: File, progress: (Int) -> Unit): YoutubeFallback.DownloadedAudio =
+        youtube.download(videoId, target, progress)
 
     fun item(track: Track, stream: StreamInfo): MediaItem {
         qualities[track.id] = stream.qualityLabel

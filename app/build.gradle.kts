@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,6 +14,25 @@ val copyNotices = tasks.register<Sync>("copyNotices") {
     from(rootProject.file("LICENSE"), rootProject.file("docs/licenses/Apache-2.0.txt"))
     into(noticeAssets.map { it.dir("licenses") })
 }
+val ytDlpVersion = "2026.12.06"
+val ytDlpSha256 = "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d"
+val ytDlpAsset = layout.buildDirectory.dir("generated/ytDlpAssets")
+val fetchYtDlp = tasks.register("fetchYtDlp") {
+    val asset = ytDlpAsset.map { it.file("yt-dlp") }
+    inputs.property("version", ytDlpVersion)
+    inputs.property("sha256", ytDlpSha256)
+    outputs.file(asset)
+    doLast {
+        val url = URI("https://github.com/yt-dlp/yt-dlp/releases/download/$ytDlpVersion/yt-dlp").toURL()
+        val bytes = url.openConnection().apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+        }.getInputStream().use { it.readNBytes(8_000_001) }
+        val checksum = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(checksum == ytDlpSha256) { "The yt-dlp release did not match its pinned SHA-256 checksum." }
+        asset.get().asFile.apply { parentFile.mkdirs(); writeBytes(bytes) }
+    }
+}
 android {
     namespace = "io.github.yyan115.opentune"
     compileSdk = 36
@@ -20,6 +42,7 @@ android {
         targetSdk = 36
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
         versionName = releaseVersion
+        buildConfigField("String", "YT_DLP_VERSION", "\"$ytDlpVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A test that stops answering fails after four minutes with its stack, so that it does not hold the whole run until the time limit of the job.
         testInstrumentationRunnerArguments["timeout_msec"] = "240000"
@@ -82,6 +105,7 @@ android {
     // The list of languages in the system settings follows the values-xx folders.
     androidResources { generateLocaleConfig = true }
     sourceSets.getByName("main").assets.srcDir(noticeAssets)
+    sourceSets.getByName("main").assets.srcDir(ytDlpAsset)
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = true
@@ -89,7 +113,7 @@ android {
     testOptions { animationsDisabled = true }
     lint { abortOnError = true; checkDependencies = true }
 }
-tasks.named("preBuild") { dependsOn(copyNotices) }
+tasks.named("preBuild") { dependsOn(copyNotices, fetchYtDlp) }
 kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":core"))

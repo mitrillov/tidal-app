@@ -25,6 +25,7 @@ internal fun Problem.textRes(): Int = when (this) {
     Problem.ARCOD_LOSSY -> R.string.error_arcod_lossy
     Problem.ARCOD_HTTP -> R.string.error_arcod_http
     Problem.YOUTUBE_UNAVAILABLE -> R.string.error_youtube_unavailable
+    Problem.YOUTUBE_DOWNLOAD_REFUSED -> R.string.download_youtube_forbidden
     Problem.PREVIEW_ONLY -> R.string.error_preview_only
     Problem.STREAM_INVALID -> R.string.error_stream_invalid
     Problem.STREAM_UNSUPPORTED -> R.string.error_stream_unsupported

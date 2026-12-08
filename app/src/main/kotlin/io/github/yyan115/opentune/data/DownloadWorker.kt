@@ -22,6 +22,9 @@ import io.github.yyan115.opentune.core.JsonCodec
 import io.github.yyan115.opentune.core.StreamManifest
 import io.github.yyan115.opentune.core.Track
 import io.github.yyan115.opentune.core.AudioProvider
+import io.github.yyan115.opentune.core.ArcodCooldown
+import io.github.yyan115.opentune.core.Problem
+import io.github.yyan115.opentune.core.ServiceException
 import io.github.yyan115.opentune.playback.AudioSources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -46,6 +49,8 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
         /** The key of the progress data that says a download waits for its turn. */
         const val WAITING = "waiting"
+        const val COOLDOWNS = "download_cooldowns"
+        const val ARCOD_UNTIL = "arcodUntil"
 
         // WorkManager starts every download that it may run. They wait for the ones that were queued before them, and only one transfers at a time.
         private val transfer = Mutex()
@@ -72,16 +77,40 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     private suspend fun download(track: Track): Result {
+        val cooldown = applicationContext.getSharedPreferences(COOLDOWNS, Context.MODE_PRIVATE)
+        if (cooldown.getLong(ARCOD_UNTIL, 0L) > System.currentTimeMillis()) return Result.retry()
         progress(0)
         var temporary: File? = null
+        var youtubeDirectory: File? = null
         var dash: DashDownloader? = null
         var stored: DownloadFiles.Stored? = null
         var provider = DownloadRequests.providerOf(tags)
         return try {
             enterForeground(track.title)
-            val stream = app.sources.resolveStream(track, app.settings.state.value.quality, provider, preferYoutubeAccount = true)
+            val stream = app.sources.resolveStream(track, app.settings.state.value.quality, provider, forDownload = true)
             provider = stream.provider
-            if (stream.dashManifest != null) {
+            var qualityLabel = stream.qualityLabel
+            if (provider == AudioProvider.YOUTUBE_MUSIC) {
+                val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "youtube-download-").toFile()
+                youtubeDirectory = directory
+                val part = File(directory, "audio")
+                temporary = part
+                val audio = app.sources.downloadYoutube(requireNotNull(stream.youtubeVideoId), part) { percent ->
+                    progress(percent * SEGMENT_SHARE / 100)
+                }
+                qualityLabel = stream.copy(codec = audio.codec).qualityLabel
+                val opus = audio.extension == "webm"
+                val mime = if (opus) "audio/ogg" else "audio/mp4"
+                val extension = if (opus) "opus" else audio.extension
+                val exported = if (opus) File(directory, "audio.opus").also { output ->
+                    exportOpus(part, output) {
+                        if (isStopped || app.settings.state.value.offline) throw InterruptedIOException("Download paused")
+                    }
+                } else part
+                stored = app.downloadFiles.create(app.exporter.fileName(track, extension), mime) { output ->
+                    exported.inputStream().use { it.copyTo(output) }
+                }
+            } else if (stream.dashManifest != null) {
                 // The segments arrive first, which is most of the work. Then they become one tagged audio file in the download folder.
                 val item = MediaItem.Builder().setUri(app.sources.manifestUri(stream)).setMimeType(MimeTypes.APPLICATION_MPD).build()
                 val downloader = DashDownloader.Factory(app.sources.downloadSource()).setExecutor(java.util.concurrent.Executor { it.run() }).create(item)
@@ -106,7 +135,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 val directory = File(app.filesDir, "downloads").apply { mkdirs() }
                 val part = File(directory, AudioSources.safeId(track.id) + ".part")
                 temporary = part
-                val source = app.sources.downloadAudioSource(stream.provider)
+                val source = app.sources.downloadAudioSource()
                 try {
                     val length = source.open(DataSpec(android.net.Uri.parse(url)))
                     var total = 0L
@@ -139,8 +168,9 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 part.delete()
             }
             val file = checkNotNull(stored)
-            app.library.save(track.copy(localUri = file.uri.toString(), quality = stream.qualityLabel))
+            app.library.save(track.copy(localUri = file.uri.toString(), quality = qualityLabel))
             app.library.recordDownloadFile(file.key, track.id)
+            if (provider == AudioProvider.ARCOD) cooldown.edit().remove(ARCOD_UNTIL).remove("arcodAttempt").apply()
             progress(100)
             Result.success()
         } catch (error: Exception) {
@@ -154,9 +184,19 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
             if (dash != null) app.sources.offlineFile(track.id).delete()
             if (isStopped || error is kotlinx.coroutines.CancellationException) throw error
             if (app.settings.state.value.offline) return Result.retry()
-            val code = if (provider == AudioProvider.YOUTUBE_MUSIC && httpStatus in listOf(401, 403)) "youtube_forbidden"
-                else downloadErrorCode(error)
-            Result.failure(workDataOf("error" to code))
+            val arcodRateLimit = error is ServiceException && error.problem == Problem.ARCOD_HTTP && error.status == 429
+            if (arcodRateLimit || (provider == AudioProvider.ARCOD && httpStatus == 429)) {
+                val retryAfter = (error as? ServiceException)?.retryAfter
+                    ?: (error as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.headerFields
+                        ?.entries?.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }?.value?.firstOrNull()
+                val attempt = cooldown.getInt("arcodAttempt", 0)
+                val until = ArcodCooldown.retryAt(retryAfter, System.currentTimeMillis(), attempt)
+                cooldown.edit().putLong(ARCOD_UNTIL, until).putInt("arcodAttempt", (attempt + 1).coerceAtMost(4)).commit()
+                return Result.retry()
+            }
+            Result.failure(workDataOf("error" to downloadErrorCode(error)))
+        } finally {
+            youtubeDirectory?.deleteRecursively()
         }
     }
 

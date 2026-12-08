@@ -71,4 +71,23 @@ class ArcodClientTest {
         val failure = runCatching { ArcodClient(http).stream(track, AudioQuality.LOSSLESS, null) }.exceptionOrNull() as ServiceException
         assertEquals(Problem.TRACK_UNAVAILABLE, failure.problem)
     }
+
+    @Test fun rateLimitKeepsRetryAfterAndDoesNotRetryWithTheAccount() = runBlocking {
+        var streamRequests = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            if (request.url.encodedPath == "/api/get-music") {
+                response.code(200).message("OK").body(results.toResponseBody()).build()
+            } else {
+                streamRequests++
+                assertEquals(null, request.header("Authorization"))
+                response.code(429).message("Too Many Requests").header("Retry-After", "90").body("{}".toResponseBody()).build()
+            }
+        }.build()
+        val failure = runCatching { ArcodClient(http).stream(track, AudioQuality.LOSSLESS, "example-token") }.exceptionOrNull() as ServiceException
+        assertEquals(429, failure.status)
+        assertEquals("90", failure.retryAfter)
+        assertEquals(1, streamRequests)
+    }
 }

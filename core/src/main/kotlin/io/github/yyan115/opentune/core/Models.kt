@@ -96,6 +96,7 @@ data class StreamInfo(
     val albumGain: Double? = null,
     val albumPeak: Double? = null,
     val provider: AudioProvider = AudioProvider.TIDAL,
+    val youtubeVideoId: String? = null,
 ) {
     val qualityLabel: String
         get() = buildString {
@@ -116,7 +117,7 @@ enum class Problem {
     SIGN_IN_EXPIRED, SIGN_IN_WRONG_CALLBACK, SIGN_IN_OTHER_ATTEMPT, SIGN_IN_DECLINED, SIGN_IN_NO_CODE, SIGN_IN_USED, SIGN_IN_CONFIG_REJECTED, SIGN_IN_FAILED,
     SIGN_IN_REQUIRED, SESSION_EXPIRED, SESSION_NOT_RENEWED,
     LOSSY_AUDIO, PREVIEW_ONLY, STREAM_INVALID, STREAM_UNSUPPORTED, PROTECTED_STREAM,
-    ARCOD_HTTP, ARCOD_LOSSY, YOUTUBE_UNAVAILABLE,
+    ARCOD_HTTP, ARCOD_LOSSY, YOUTUBE_UNAVAILABLE, YOUTUBE_DOWNLOAD_REFUSED,
     REFRESH_PLAYLIST, PLAYLIST_CHANGED, UNREADABLE_RESPONSE,
     HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_RATE_LIMIT, HTTP_CONFLICT, HTTP_SERVER, HTTP_OTHER,
     SCROBBLE_TOKEN_MISSING, SCROBBLE_TOKEN_REJECTED, SCROBBLE_LISTEN_REJECTED, SCROBBLE_CHECK_FAILED, SCROBBLE_ADDRESS_INVALID,
@@ -144,7 +145,8 @@ object Placeholders {
     @Volatile var unknownArtist = "Unknown artist"
 }
 
-class ServiceException(val status: Int, message: String, val problem: Problem = Problem.forStatus(status)) : Exception(message) {
+class ServiceException(val status: Int, message: String, val problem: Problem = Problem.forStatus(status),
+    val retryAfter: String? = null) : Exception(message) {
     /**
      * Whether the service refused the request for good, so that sending it again cannot succeed.
      * A missing sign-in, a timeout and a rate limit pass by, and the request can be sent again.

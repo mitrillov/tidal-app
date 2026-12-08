@@ -40,6 +40,7 @@
     <string name="error_arcod_http">ArcoD returned HTTP %1$d. Check the ArcoD account in Settings if the error persists.</string>
     <string name="error_youtube_unavailable">No playable YouTube Music match was found.</string>
     <string name="download_youtube_forbidden">YouTube refused the audio transfer.</string>
+    <string name="download_arcod_cooldown">ArcoD limited downloads. The queue will resume in about %1$d min.</string>
     <string name="streaming_backend_description">Turn ArcoD off to stream directly from TIDAL.</string>
     <string name="error_arcod_lossy">ArcoD returned lossy audio. Choose High quality to allow it.</string>
     <string name="action_create">Create</string>
