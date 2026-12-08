@@ -90,7 +90,7 @@ Streaming requires a TIDAL subscription. OpenTune uses TIDAL's unofficial interf
 
 After signing in to TIDAL, open **Settings → TIDAL → Streaming backend**. This branch defaults to the official ArcoD instance for audio. It tries guest playback before using the optional ArcoD email account under **ArcoD account**. Turn ArcoD off to stream directly from TIDAL. TIDAL supplies the catalog, library, and music videos.
 
-OpenTune searches ArcoD's Qobuz catalog for the TIDAL recording. It checks the ISRC and duration when the ISRC is available. Otherwise it requires one match on title and version, artist, album, and duration.
+OpenTune searches ArcoD's Qobuz catalog by ISRC first, then tries title, artist, and album queries. It verifies the ISRC and duration and can try another release of the same recording when the first is unavailable. When an ISRC is missing, it requires one match on title and version, artist, album, and duration.
 
 **YouTube Music fallback** uses yt-dlp if ArcoD cannot resolve or open a stream. It searches by artist and title and requires a matching duration. If YouTube fallback is disabled or no usable match is found, OpenTune asks TIDAL to play the original track. YouTube fallback audio is lossy. Guest playback is tried first. To add your YouTube account, open **YouTube account → Sign in**, complete Google sign-in, and choose **Finish sign-in** when YouTube Music opens. Session data is encrypted on the device and excluded from OpenTune backups.
 

@@ -25,7 +25,19 @@ class ArcodClient(http: OkHttpClient) {
     }
 
     suspend fun stream(track: Track, quality: AudioQuality, token: String?): StreamInfo = withContext(Dispatchers.IO) {
-        val id = findQobuzId(track)
+        val ids = findQobuzIds(track)
+        for (id in ids.dropLast(1)) {
+            try {
+                return@withContext openStream(id, quality, token)
+            } catch (error: ServiceException) {
+                // Another release of the same recording may be playable.
+                if (error.problem != Problem.ARCOD_HTTP || error.status !in listOf(404, 410)) throw error
+            }
+        }
+        openStream(ids.last(), quality, token)
+    }
+
+    private fun openStream(id: String, quality: AudioQuality, token: String?): StreamInfo {
         val tier = when (quality) {
             AudioQuality.HI_RES_LOSSLESS -> "27"
             AudioQuality.LOSSLESS -> "6"
@@ -60,48 +72,79 @@ class ArcodClient(http: OkHttpClient) {
         http.newCall(probe).execute().use {
             if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD media returned HTTP ${it.code}.", Problem.ARCOD_HTTP, it.header("Retry-After"))
         }
-        StreamInfo(uri = media, mimeType = mime, codec = codec, quality = quality.name, provider = AudioProvider.ARCOD)
+        return StreamInfo(uri = media, mimeType = mime, codec = codec, quality = quality.name, provider = AudioProvider.ARCOD)
     }
 
-    private fun findQobuzId(track: Track): String {
-        val search = BASE.newBuilder().addPathSegments("api/get-music")
-            .addQueryParameter("q", "${track.title} ${track.artist}")
-            .addQueryParameter("source", "qobuz").addQueryParameter("offset", "0").build()
-        val tracks = json(Request.Builder().url(search).build())
-            .optJSONObject("data")?.optJSONObject("tracks")?.optJSONArray("items") ?: throw noMatch()
-        val candidates = (0 until tracks.length()).mapNotNull(tracks::optJSONObject).filter {
-            it.optBoolean("streamable", true) && it.optString("id").all(Char::isDigit) && it.optString("id").isNotEmpty()
+    private fun findQobuzIds(track: Track): List<String> {
+        if (track.durationMs <= 0) throw noMatch()
+        val isrc = normalizeIsrc(track.isrc)
+        val primaryArtist = track.artist.substringBefore(", ").trim()
+        // A title suffix can suppress valid results whose version is stored separately by Qobuz.
+        // Strip it for discovery only. It remains part of the match when no ISRC is available.
+        val baseTitle = track.title.replace(Regex("""\s+\([^()]+\)$"""), "")
+        val query = listOf(isrc, "${track.title} ${track.artist}", "$baseTitle $primaryArtist", "${track.title} ${track.album}")
+            .filter(String::isNotBlank).distinctBy(::normalize).take(4)
+        var metadataMatch: String? = null
+        for (text in query) {
+            val candidates = searchQobuz(text).filter { candidate ->
+                val seconds = candidate.optLong("duration")
+                seconds > 0 && abs(seconds * 1000 - track.durationMs) <= 2000 &&
+                    (if (isrc.isNotBlank()) isrc == normalizeIsrc(candidate.optString("isrc"))
+                    else matchesMetadata(track, candidate, primaryArtist))
+            }.distinctBy { it.optString("id") }
+            if (isrc.isNotBlank() && candidates.isNotEmpty()) {
+                return candidates.sortedByDescending { sameAlbum(track, it) }.take(3).map { it.optString("id") }
+            }
+            if (isrc.isBlank()) {
+                for (candidate in candidates) {
+                    val id = candidate.optString("id")
+                    if (metadataMatch != null && metadataMatch != id) throw noMatch()
+                    metadataMatch = id
+                }
+            }
         }
-        val isrc = track.isrc.trim()
-        val matches = candidates.filter { candidate ->
-            val seconds = candidate.optLong("duration")
-            if (seconds <= 0 || track.durationMs <= 0 || abs(seconds * 1000 - track.durationMs) > 2000) return@filter false
-            if (isrc.isNotEmpty()) return@filter isrc.equals(candidate.optString("isrc"), ignoreCase = true)
+        return metadataMatch?.let(::listOf) ?: throw noMatch()
+    }
 
-            val title = candidate.optString("title")
-            val version = candidate.optString("version").takeIf { it.isNotBlank() && it != "null" }
-            val fullTitle = if (version != null && !title.contains(version, ignoreCase = true)) "$title ($version)" else title
-            normalize(fullTitle) == normalize(track.title) &&
-                normalize(candidate.optJSONObject("performer")?.optString("name").orEmpty()) == normalize(track.artist) &&
-                sameAlbum(track, candidate)
-        }.distinctBy { it.optString("id") }
-        val match = if (isrc.isNotEmpty()) matches.firstOrNull { sameAlbum(track, it) } ?: matches.firstOrNull()
-            else matches.singleOrNull()
-        return match?.optString("id") ?: throw noMatch()
+    private fun searchQobuz(text: String): List<JSONObject> {
+        val search = BASE.newBuilder().addPathSegments("api/get-music")
+            .addQueryParameter("q", text)
+            .addQueryParameter("source", "qobuz").addQueryParameter("offset", "0").build()
+        val tracks = json(Request.Builder().url(search).build(), SEARCH_RESPONSE_BYTES)
+            .optJSONObject("data")?.optJSONObject("tracks")?.optJSONArray("items") ?: return emptyList()
+        return (0 until tracks.length()).mapNotNull(tracks::optJSONObject).filter {
+            it.optBoolean("streamable", true) && it.optString("id").matches(QOBUZ_ID)
+        }
+    }
+
+    private fun matchesMetadata(track: Track, candidate: JSONObject, primaryArtist: String): Boolean {
+        val title = candidate.optString("title")
+        val version = candidate.optString("version").takeIf { it.isNotBlank() && it != "null" }
+        val fullTitle = if (version != null && !title.contains(version, ignoreCase = true)) "$title ($version)" else title
+        val artist = candidate.optJSONObject("performer")?.optString("name").orEmpty()
+        return normalize(fullTitle) == normalize(track.title) &&
+            artist.isNotBlank() && normalize(artist) in setOf(normalize(primaryArtist), normalize(track.artist)) &&
+            sameAlbum(track, candidate)
     }
 
     private fun sameAlbum(track: Track, candidate: JSONObject): Boolean = track.album.isNotBlank() &&
         normalize(candidate.optJSONObject("album")?.optString("title").orEmpty()) == normalize(track.album)
 
-    private fun normalize(value: String) = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFKC)
+    private fun normalize(value: String) = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
+        .replace(Regex("(\\p{IsLatin})\\p{M}+"), "$1")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    private fun normalizeIsrc(value: String) = value.trim().replace("-", "").uppercase(Locale.ROOT)
+        .takeIf(ISRC::matches).orEmpty()
 
     private fun noMatch() = ServiceException(404, "No verified Qobuz match for this TIDAL track.", Problem.TRACK_UNAVAILABLE)
 
-    private fun json(request: Request): JSONObject = http.newCall(request).execute().use {
+    private fun json(request: Request, limit: Long = 128_000): JSONObject = http.newCall(request).execute().use {
         if (!it.isSuccessful) throw ServiceException(it.code, "ArcoD returned HTTP ${it.code}.", Problem.ARCOD_HTTP, it.header("Retry-After"))
         try {
-            JSONObject(it.peekBody(128_000).string())
+            val body = it.peekBody(limit + 1)
+            if (body.contentLength() > limit) throw ServiceException(502, "ArcoD returned too much data.", Problem.STREAM_INVALID)
+            JSONObject(body.string())
         } catch (_: org.json.JSONException) {
             throw ServiceException(502, "ArcoD returned an invalid response.", Problem.STREAM_INVALID)
         }
@@ -109,5 +152,8 @@ class ArcodClient(http: OkHttpClient) {
 
     private companion object {
         val BASE = "https://arcod.xyz/".toHttpUrl()
+        val QOBUZ_ID = Regex("[0-9]+")
+        val ISRC = Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+        const val SEARCH_RESPONSE_BYTES = 2_000_000L
     }
 }

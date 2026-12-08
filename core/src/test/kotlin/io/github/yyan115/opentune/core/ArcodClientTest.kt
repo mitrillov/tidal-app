@@ -22,6 +22,7 @@ class ArcodClientTest {
             val token = request.header("Authorization")
             if (request.url.encodedPath == "/api/get-music") {
                 assertEquals("qobuz", request.url.queryParameter("source"))
+                assertEquals(track.isrc, request.url.queryParameter("q"))
                 return@addInterceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                     .code(200).message("OK").body(results.toResponseBody()).build()
             }
@@ -89,5 +90,74 @@ class ArcodClientTest {
         assertEquals(429, failure.status)
         assertEquals("90", failure.retryAfter)
         assertEquals(1, streamRequests)
+    }
+
+    @Test fun searchesWithShorterMetadataAfterAnIsrcMissAndReadsLargeResponses() = runBlocking {
+        val queries = mutableListOf<String>()
+        val fullTrack = track.copy(title = "The Song (Remaster)", artist = "The Artist, Guest")
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            val body = when (request.url.encodedPath) {
+                "/api/get-music" -> {
+                    val search = request.url.queryParameter("q").orEmpty()
+                    queries += search
+                    if (search == "The Song The Artist") org.json.JSONObject(results).put("padding", "x".repeat(200_000)).toString()
+                    else """{"data":{"tracks":{"items":[]}}}"""
+                }
+                "/api/player/stream/456" -> """{"url":"https://api.arcod.xyz/v2/stream/play","mimeType":"audio/flac"}"""
+                "/v2/stream/play" -> "f"
+                else -> error("Unexpected request")
+            }
+            response.body(body.toResponseBody()).build()
+        }.build()
+        val stream = ArcodClient(http).stream(fullTrack, AudioQuality.LOSSLESS, null)
+        assertEquals(AudioProvider.ARCOD, stream.provider)
+        assertEquals(listOf(track.isrc, "The Song (Remaster) The Artist, Guest", "The Song The Artist"), queries)
+    }
+
+    @Test fun withoutIsrcRequiresTheVersionArtistAlbumAndDuration() = runBlocking {
+        val recording = track.copy(title = "A Song (Live)", artist = "Enaid, Guest", isrc = "")
+        val items = """{"data":{"tracks":{"items":[
+            {"id":123,"title":"A Song","duration":180,"performer":{"name":"Enaïd"},"album":{"title":"The Album"}},
+            {"id":789,"title":"A Song","version":"Live","duration":180,"performer":{"name":"An Impostor"},"album":{"title":"The Album"}},
+            {"id":456,"title":"A Song","version":"Live","duration":180,"performer":{"name":"Enaïd"},"album":{"title":"The Album"}}
+        ]}}}"""
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = when (request.url.encodedPath) {
+                "/api/get-music" -> items
+                "/api/player/stream/456" -> """{"url":"https://api.arcod.xyz/v2/stream/play","mimeType":"audio/flac"}"""
+                "/v2/stream/play" -> "f"
+                else -> error("Unexpected request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        assertEquals(AudioProvider.ARCOD, ArcodClient(http).stream(recording, AudioQuality.LOSSLESS, null).provider)
+    }
+
+    @Test fun triesAnotherReleaseOfTheSameRecordingWhenTheFirstIsUnavailable() = runBlocking {
+        val attempted = mutableListOf<String>()
+        val search = """{"data":{"tracks":{"items":[
+            {"id":456,"isrc":"USAAA1234567","duration":180,"album":{"title":"The Album"}},
+            {"id":789,"isrc":"USAAA1234567","duration":181,"album":{"title":"A Compilation"}}
+        ]}}}"""
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            if (path.startsWith("/api/player/stream/")) attempted += path.substringAfterLast('/')
+            val (code, body) = when (path) {
+                "/api/get-music" -> 200 to search
+                "/api/player/stream/456" -> 404 to "{}"
+                "/api/player/stream/789" -> 200 to """{"url":"https://api.arcod.xyz/v2/stream/play","mimeType":"audio/flac","trackId":789}"""
+                "/v2/stream/play" -> 206 to "f"
+                else -> error("Unexpected request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Response")
+                .body(body.toResponseBody()).build()
+        }.build()
+        assertEquals(AudioProvider.ARCOD, ArcodClient(http).stream(track, AudioQuality.LOSSLESS, null).provider)
+        assertEquals(listOf("456", "789"), attempted)
     }
 }
